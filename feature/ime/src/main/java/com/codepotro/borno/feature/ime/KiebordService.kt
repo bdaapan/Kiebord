@@ -4236,6 +4236,7 @@ class KiebordService : InputMethodService() {
                 val hasComplexKarLower = raw.contains("ou", ignoreCase = true) ||
                         raw.contains("oi", ignoreCase = true) ||
                         (raw.contains("ri") && !raw.contains("rri"))
+                val nonDictionaryAlts = mutableListOf<String>()
                 for ((idx, alt) in phoneticAlts.withIndex()) {
                     if (list.size < 12 && list.none { it.text == alt }) {
                         val isLearned = userDictionaryRepo.isLearned(alt)
@@ -4243,7 +4244,16 @@ class KiebordService : InputMethodService() {
                         val isDictWord = isLearned || isDirectComplexKarAlt || NativeEngine.isDictionaryWord(alt, "bn")
                         if (isDictWord) {
                             list.add(SuggestionCandidate(text = alt, isPrimary = false))
+                        } else {
+                            nonDictionaryAlts.add(alt)
                         }
+                    }
+                }
+                // ডিকশনারিতে নেই এমন বিকল্প (যেমন চাটা, যাল, ণানা, আমী) আগে বাদ যেত।
+                // এখন ডিকশনারি-সম্মত বিকল্পের পরে সর্বোচ্চ ৩টি দেখানো হয়, যাতে ইউজার নিজে বেছে নিতে পারে।
+                for (alt in nonDictionaryAlts.take(3)) {
+                    if (list.size < 12 && list.none { it.text == alt }) {
+                        list.add(SuggestionCandidate(text = alt, isPrimary = false))
                     }
                 }
 
