@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * স্ক্রিনশট ছবিটা বর্তমান টেক্সট-ফিল্ডে পেস্ট করে। অ্যাপ সরাসরি ছবি নিলে ভালো,
+ * ছবি বর্তমান টেক্সট-ফিল্ডে পেস্ট করে। অ্যাপ সরাসরি ছবি নিলে ভালো,
  * না নিলে ছবিটা ক্লিপবোর্ডে রেখে দেয় (ইউজার লং-প্রেস করে পেস্ট করতে পারবেন)।
  */
 object ScreenshotPaster {
@@ -28,6 +28,7 @@ object ScreenshotPaster {
     private const val DIR = "screenshot_paste"
     private const val KEEP_FILES = 5
 
+    /** স্ক্রিনশট চিপ থেকে: গ্যালারির Uri থেকে কপি করে পেস্ট */
     fun paste(service: InputMethodService, source: Uri, scope: CoroutineScope) {
         scope.launch {
             val prepared = withContext(Dispatchers.IO) { copyToCache(service, source) }
@@ -35,43 +36,62 @@ object ScreenshotPaster {
                 Toast.makeText(service, "ছবিটা পড়া যায়নি", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val (contentUri, mime) = prepared
-            val inputConnection = service.currentInputConnection
-            val editorInfo = service.currentInputEditorInfo
-            var committed = false
-            if (inputConnection != null && editorInfo != null) {
-                val accepted = EditorInfoCompat.getContentMimeTypes(editorInfo)
-                val supported = accepted.any { ClipDescription.compareMimeTypes(mime, it) }
-                if (supported) {
-                    val info = InputContentInfoCompat(
-                        contentUri,
-                        ClipDescription("screenshot", arrayOf(mime)),
-                        null
-                    )
-                    val flags = if (Build.VERSION.SDK_INT >= 25) {
-                        InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
-                    } else {
-                        0
-                    }
-                    committed = try {
-                        InputConnectionCompat.commitContent(inputConnection, editorInfo, info, flags, null)
-                    } catch (_: Exception) {
-                        false
-                    }
+            deliver(service, prepared.first, prepared.second)
+        }
+    }
+
+    /** ক্লিপবোর্ড প্যানেলে জমা থাকা ছবির ফাইল থেকে পেস্ট */
+    fun pasteFile(service: InputMethodService, file: File, scope: CoroutineScope) {
+        scope.launch {
+            val uri = try {
+                ClipImageStore.uriFor(service, file)
+            } catch (_: Exception) {
+                null
+            }
+            if (uri == null || !file.exists()) {
+                Toast.makeText(service, "ছবিটা পাওয়া যায়নি", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            deliver(service, uri, ClipImageStore.mimeOf(file))
+        }
+    }
+
+    private fun deliver(service: InputMethodService, contentUri: Uri, mime: String) {
+        val inputConnection = service.currentInputConnection
+        val editorInfo = service.currentInputEditorInfo
+        var committed = false
+        if (inputConnection != null && editorInfo != null) {
+            val accepted = EditorInfoCompat.getContentMimeTypes(editorInfo)
+            val supported = accepted.any { ClipDescription.compareMimeTypes(mime, it) }
+            if (supported) {
+                val info = InputContentInfoCompat(
+                    contentUri,
+                    ClipDescription("image", arrayOf(mime)),
+                    null
+                )
+                val flags = if (Build.VERSION.SDK_INT >= 25) {
+                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+                } else {
+                    0
+                }
+                committed = try {
+                    InputConnectionCompat.commitContent(inputConnection, editorInfo, info, flags, null)
+                } catch (_: Exception) {
+                    false
                 }
             }
-            if (!committed) {
-                try {
-                    val cm = service.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newUri(service.contentResolver, "Screenshot", contentUri))
-                    Toast.makeText(
-                        service,
-                        "এই অ্যাপে সরাসরি ছবি যায় না — ছবিটা কপি হয়েছে, লেখার ঘরে লং-প্রেস করে পেস্ট করুন",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } catch (_: Exception) {
-                    Toast.makeText(service, "ছবি পেস্ট করা যায়নি", Toast.LENGTH_SHORT).show()
-                }
+        }
+        if (!committed) {
+            try {
+                val cm = service.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newUri(service.contentResolver, "Image", contentUri))
+                Toast.makeText(
+                    service,
+                    "এই অ্যাপে সরাসরি ছবি যায় না — ছবিটা কপি হয়েছে, লেখার ঘরে লং-প্রেস করে পেস্ট করুন",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (_: Exception) {
+                Toast.makeText(service, "ছবি পেস্ট করা যায়নি", Toast.LENGTH_SHORT).show()
             }
         }
     }

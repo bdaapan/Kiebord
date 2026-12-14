@@ -1,5 +1,7 @@
 package com.codepotro.borno.feature.ime.translate
 
+import android.view.KeyEvent
+import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,148 +18,181 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * ইংরেজি <-> বাংলা অনুবাদ (Google ML Kit, ডিভাইসে চলে; প্রথমবার ভাষার ডাটা ডাউনলোড হয়)।
+ * Gboard-ধাঁচের অনুবাদ: টুলবারের Translate বাটনে চাপলে কীবোর্ডের ওপরে একটা আলাদা লেখার বক্স আসে।
+ * বক্সে যা টাইপ করবেন সেটা অনুবাদ হয়ে ফোনের আসল লেখার ঘরে বসে যায়।
+ * এন্টার/✓ চাপলে অনুবাদটা পাকা হয় ও বক্স খালি হয়; বক্স খালি থাকলে এন্টার আসল ঘরের কাজই করে (যেমন পাঠানো)।
  *
- * কীভাবে কাজ করে: অনুবাদ চালু থাকলে প্রতি ~০.৩৫ সেকেন্ডে টেক্সট-ফিল্ডের লেখা দেখা হয়।
- * লেখা থেমে গেলে অনুবাদ হয়ে সাজেশন-বারের জায়গায় দেখায়; সেটাতে ট্যাপ করলে লেখাটা অনুবাদ দিয়ে বদলে যায়।
+ * ভাষা: বাংলা ⇄ ইংরেজি (Google ML Kit, ডিভাইসে চলে; প্রথমবার ভাষার ডাটা ডাউনলোড হয়)।
  */
 object TranslateController {
 
-    /** অনুবাদ মোড চালু আছে কি না */
-    var active by mutableStateOf(false)
+    /** অনুবাদ প্যানেল খোলা আছে কি না */
+    var panelOpen by mutableStateOf(false)
         private set
 
-    /** সর্বশেষ অনুবাদের ফল */
-    var resultText by mutableStateOf("")
+    /** অনুবাদ বক্সের লেখা ও কার্সর (UI দেখানোর জন্য) */
+    var inputText by mutableStateOf("")
+        private set
+    var inputCursor by mutableStateOf(0)
         private set
 
-    /** ফলের বদলে দেখানোর বার্তা (ডাউনলোড চলছে / ত্রুটি) */
-    var message by mutableStateOf<String?>(null)
+    /** true হলে বাংলা → ইংরেজি, false হলে ইংরেজি → বাংলা */
+    var sourceIsBangla by mutableStateOf(true)
         private set
 
-    /** "EN → বাংলা" বা "বাংলা → EN" */
-    var directionLabel by mutableStateOf("EN → বাংলা")
+    /** ডাউনলোড চলছে / ত্রুটির বার্তা */
+    var status by mutableStateOf<String?>(null)
         private set
 
-    /** কার্সরের আগের লেখা (সার্ভিস সেট করে দেয়) */
+    /** আসল (অ্যাপের) InputConnection — সার্ভিস সেট করে দেয় */
     @Volatile
-    var textProvider: (() -> String)? = null
+    var realConnection: (() -> InputConnection?)? = null
 
-    /** (মোছার অক্ষর সংখ্যা, নতুন লেখা) — সার্ভিস সেট করে দেয় */
+    /** কানেকশন বদলের আগে চলমান কম্পোজিং রিসেট করার জন্য — সার্ভিস সেট করে দেয় */
     @Volatile
-    var replaceHandler: ((Int, String) -> Unit)? = null
+    var onBeforeSwitch: (() -> Unit)? = null
 
-    /** ফোনেটিক টাইপিং চলছে কি না — চললে অনুবাদ বার লুকানো থাকে, যাতে সাজেশন বাছা যায় */
-    @Volatile
-    var isComposing: (() -> Boolean)? = null
+    private val virtual = VirtualTextConnection(
+        onChanged = { syncUi() },
+        onAction = { code -> handleAction(code) }
+    )
+
+    /** সার্ভিসের getCurrentInputConnection() এটাই ফেরত দেয় যখন প্যানেল খোলা */
+    val virtualConnection: InputConnection
+        get() = virtual
 
     private val translators = HashMap<String, Translator>()
     private val readyModels = HashSet<String>()
 
-    private var lastSeenRaw: String = ""
-    private var lastTranslatedSource: String? = null
-    private var appliedRaw: String = ""
+    private var lastSeen: String = ""
+    private var lastTranslated: String? = null
+    private var appliedSource: String? = null
 
-    fun toggle() {
-        if (active) stop() else start()
+    private fun syncUi() {
+        inputText = virtual.text
+        inputCursor = virtual.cursor
     }
 
-    fun start() {
-        resultText = ""
-        message = null
-        lastSeenRaw = ""
-        lastTranslatedSource = null
-        appliedRaw = ""
-        active = true
+    fun togglePanel() {
+        if (panelOpen) closePanel() else openPanel()
     }
 
-    fun stop() {
-        active = false
-        resultText = ""
-        message = null
-        lastSeenRaw = ""
-        lastTranslatedSource = null
-        appliedRaw = ""
+    fun openPanel() {
+        try { onBeforeSwitch?.invoke() } catch (_: Exception) { }
+        virtual.clear()
+        status = null
+        lastSeen = ""
+        lastTranslated = null
+        appliedSource = null
+        panelOpen = true
     }
 
-    fun isComposingNow(): Boolean = try {
-        isComposing?.invoke() == true
-    } catch (_: Exception) {
-        false
+    fun closePanel() {
+        try { onBeforeSwitch?.invoke() } catch (_: Exception) { }
+        try { realConnection?.invoke()?.finishComposingText() } catch (_: Exception) { }
+        panelOpen = false
+        virtual.clear()
+        status = null
+        lastSeen = ""
+        lastTranslated = null
+        appliedSource = null
     }
 
-    /** সাজেশন-বারের অনুবাদে ট্যাপ করলে ডাকা হয়। */
-    fun commitResult() {
-        val result = resultText
-        if (result.isBlank() || appliedRaw.isEmpty()) return
-        val nowRaw = readRaw()
-        // লেখা এর মধ্যে বদলে গেলে ভুল জিনিস মুছে ফেলা এড়াতে কিছু করি না
-        if (nowRaw != appliedRaw) return
-        replaceHandler?.invoke(appliedRaw.length, result)
-        lastTranslatedSource = result.trim()
-        lastSeenRaw = result
-        appliedRaw = ""
-        resultText = ""
-        message = null
+    /** ভাষা উল্টে দেয় (বাংলা ⇄ ইংরেজি); বক্সের লেখা থাকে, নতুন দিকে আবার অনুবাদ হয়। */
+    fun swapLanguages() {
+        sourceIsBangla = !sourceIsBangla
+        lastTranslated = null
+        appliedSource = null
+        status = null
     }
 
-    /** Compose-এর LaunchedEffect থেকে চালানো হয়; active বন্ধ হলে বাতিল হয়ে যায়। */
+    /** প্যানেল খোলা থাকাকালীন LaunchedEffect থেকে চলে; প্যানেল বন্ধ হলে বাতিল হয়। */
     suspend fun runLoop() {
         while (true) {
-            delay(350)
-            val raw = readRaw()
+            delay(250)
+            val raw = virtual.text
+            // লেখা অন্তত এক টিক স্থির থাকলে তবেই অনুবাদ
+            if (raw != lastSeen) {
+                lastSeen = raw
+                continue
+            }
             val source = raw.trim()
             if (source.isEmpty()) {
-                if (resultText.isNotEmpty() || message != null) {
-                    resultText = ""
-                    message = null
+                if (lastTranslated != null || appliedSource != null) {
+                    clearReal()
+                    lastTranslated = null
+                    appliedSource = null
+                    status = null
                 }
-                lastSeenRaw = raw
-                lastTranslatedSource = null
-                appliedRaw = ""
                 continue
             }
-            // লেখা অন্তত এক টিক স্থির থাকলে তবেই অনুবাদ
-            if (raw != lastSeenRaw) {
-                lastSeenRaw = raw
-                continue
-            }
-            if (source == lastTranslatedSource) continue
-            lastTranslatedSource = source
+            if (source == lastTranslated) continue
+            lastTranslated = source
             translateNow(source, raw)
         }
     }
 
-    private fun readRaw(): String = try {
-        textProvider?.invoke().orEmpty()
-    } catch (_: Exception) {
-        ""
-    }
-
     private suspend fun translateNow(source: String, raw: String) {
-        val toBengali = !isMostlyBengali(source)
+        val toBengali = sourceIsBangla.not()
         val key = if (toBengali) "en-bn" else "bn-en"
-        directionLabel = if (toBengali) "EN → বাংলা" else "বাংলা → EN"
         try {
             val translator = translatorFor(toBengali, key)
             if (key !in readyModels) {
-                message = "প্রথমবার ভাষার ডাটা নামছে… (ইন্টারনেট লাগবে)"
+                status = "প্রথমবার ভাষার ডাটা নামছে… (ইন্টারনেট লাগবে)"
                 translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
                 readyModels.add(key)
             }
             val out = translator.translate(source).awaitResult()
-            resultText = if (toBengali) BdStyle.normalize(out) else out
-            appliedRaw = raw
-            message = null
+            val result = if (toBengali) BdStyle.normalize(out) else out
+            status = null
+            // অনুবাদের মধ্যে ইউজার আরও লিখে ফেললে পুরনো ফল বসাই না
+            if (virtual.text == raw) {
+                realConnection?.invoke()?.setComposingText(result, 1)
+                appliedSource = source
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            resultText = ""
-            appliedRaw = ""
-            message = "অনুবাদ হয়নি — ইন্টারনেট সংযোগ দেখুন"
-            // পুনরায় চেষ্টা করার আগে একটু থামি, যাতে বারবার নেটওয়ার্কে ধাক্কা না লাগে
+            status = "অনুবাদ হয়নি — ইন্টারনেট সংযোগ দেখুন"
+            appliedSource = null
             delay(3000)
-            lastTranslatedSource = null
+            lastTranslated = null
+        }
+    }
+
+    private fun clearReal() {
+        try {
+            realConnection?.invoke()?.setComposingText("", 1)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** এন্টার / ✓ চাপলে */
+    private fun handleAction(code: Int) {
+        val real = try { realConnection?.invoke() } catch (_: Exception) { null }
+        val source = virtual.text.trim()
+        if (source.isNotEmpty()) {
+            // অনুবাদ বসে গেলে পাকা করে বক্স খালি করি; না বসলে (এখনও অনুবাদ চলছে) কিছু করি না
+            if (appliedSource == source) {
+                try { real?.finishComposingText() } catch (_: Exception) { }
+                virtual.clear()
+                lastSeen = ""
+                lastTranslated = null
+                appliedSource = null
+                status = null
+            }
+            return
+        }
+        // বক্স খালি: আসল ঘরের অ্যাকশন (পাঠানো/সার্চ/নতুন লাইন)
+        if (real == null) return
+        try {
+            if (code >= 0) {
+                real.performEditorAction(code)
+            } else {
+                real.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                real.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -170,18 +205,6 @@ object TranslateController {
                     .build()
             )
         }
-
-    private fun isMostlyBengali(text: String): Boolean {
-        var bengali = 0
-        var latin = 0
-        for (c in text) {
-            when {
-                c in '\u0980'..'\u09FF' -> bengali++
-                c in 'a'..'z' || c in 'A'..'Z' -> latin++
-            }
-        }
-        return bengali >= latin && bengali > 0
-    }
 
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { value -> if (cont.isActive) cont.resume(value) }

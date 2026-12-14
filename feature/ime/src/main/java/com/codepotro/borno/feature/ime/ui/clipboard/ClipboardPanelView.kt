@@ -78,7 +78,10 @@ fun ClipboardPanelView(
     onClose: () -> Unit,
     height: Dp,
     modifier: Modifier = Modifier,
-    onSyncRequest: (() -> Unit)? = null
+    onSyncRequest: (() -> Unit)? = null,
+    images: List<java.io.File> = emptyList(),
+    onImageClick: (java.io.File) -> Unit = {},
+    onImageDelete: (java.io.File) -> Unit = {}
 ) {
     LaunchedEffect(Unit) {
         onSyncRequest?.invoke()
@@ -247,7 +250,7 @@ fun ClipboardPanelView(
             ScreenshotPermissionBanner()
 
             // 2. Main Content: 2-column Staggered Grid (Recent above Pinned)
-            if (clips.isEmpty()) {
+            if (clips.isEmpty() && images.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -281,6 +284,11 @@ fun ClipboardPanelView(
                     verticalItemSpacing = gridSpacing,
                     contentPadding = PaddingValues(bottom = 8.dp, top = 2.dp)
                 ) {
+                    // ছবি (স্ক্রিনশট / কপি করা ছবি) সবার ওপরে
+                    if (currentFilter == ClipboardFilter.ALL) {
+                        clipImageItems(images, onImageClick, onImageDelete)
+                    }
+
                     // Recent section FIRST (above)
                     if (currentFilter == ClipboardFilter.ALL && recentClips.isNotEmpty()) {
                         item(span = StaggeredGridItemSpan.FullLine) {

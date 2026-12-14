@@ -130,7 +130,8 @@ import com.codepotro.borno.feature.ime.ui.suggestion.ExpandedSuggestionsPanelVie
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionCandidate
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionLongPressDialog
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionStripView
-import com.codepotro.borno.feature.ime.ui.translate.TranslateBar
+import com.codepotro.borno.feature.ime.ui.translate.TranslatePanel
+import com.codepotro.borno.feature.ime.clipboard.ClipImageStore
 import com.codepotro.borno.feature.ime.ui.clipboard.ScreenshotPill
 import com.codepotro.borno.feature.ime.translate.TranslateController
 import com.codepotro.borno.feature.ime.clipboard.ScreenshotChipController
@@ -705,14 +706,14 @@ fun KeyboardRootView(
     val screenshotUri = ScreenshotChipController.validPending()
     LaunchedEffect(screenshotUri) {
         if (screenshotUri != null) {
-            delay(ScreenshotChipController.remainingMs())
+            delay(10_000L)
             ScreenshotChipController.consume()
         }
     }
 
     // অনুবাদ মোড চালু থাকলে লেখা দেখে অনুবাদ করার লুপ
-    LaunchedEffect(TranslateController.active) {
-        if (TranslateController.active) {
+    LaunchedEffect(TranslateController.panelOpen) {
+        if (TranslateController.panelOpen) {
             TranslateController.runLoop()
         }
     }
@@ -1179,7 +1180,7 @@ fun KeyboardRootView(
                 isToolsDrawerOpen = false
                 isToolbarOptionsVisible = false
                 isSuggestionsExpanded = false
-                TranslateController.toggle()
+                TranslateController.togglePanel()
             }
         }
     }
@@ -1198,7 +1199,7 @@ fun KeyboardRootView(
             ToolbarAction.CLIPBOARD -> isClipboardOpen
             ToolbarAction.TEXT_EDIT -> isTextEditOpen
             ToolbarAction.NUMBER_PAD -> isNumberPadActive
-            ToolbarAction.TRANSLATE -> TranslateController.active
+            ToolbarAction.TRANSLATE -> TranslateController.panelOpen
             else -> false
         }
     }
@@ -1291,7 +1292,10 @@ fun KeyboardRootView(
                 onClose = { isClipboardOpen = false },
                 height = toolbarHeight + keyboardContentHeight,
                 modifier = Modifier.padding(start = topBarStartInset, end = topBarEndInset),
-                onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) }
+                onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) },
+                images = remember(ClipImageStore.version) { ClipImageStore.list(context) },
+                onImageClick = { file -> ScreenshotChipController.pasteFileHandler?.invoke(file) },
+                onImageDelete = { file -> ClipImageStore.delete(context, file) }
             )
         } else if (isEmojiOpen) {
             EmojiPanelView(
@@ -1364,6 +1368,12 @@ fun KeyboardRootView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = topBarStartInset, end = topBarEndInset)
+                )
+            }
+
+            if (TranslateController.panelOpen && !isClipboardOpen && !isEmojiOpen && !isTextEditOpen) {
+                TranslatePanel(
+                    modifier = Modifier.padding(start = topBarStartInset, end = topBarEndInset)
                 )
             }
 
@@ -1462,15 +1472,6 @@ fun KeyboardRootView(
                             scaleFactor = scaleFactor,
                             colorScheme = colorScheme,
                             onClick = onDismissVoiceTyping,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        )
-                    } else if (TranslateController.active && !isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen && !TranslateController.isComposingNow()) {
-                        TranslateBar(
-                            onCommit = { TranslateController.commitResult() },
-                            onClose = { TranslateController.stop() },
-                            scaleFactor = scaleFactor,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()

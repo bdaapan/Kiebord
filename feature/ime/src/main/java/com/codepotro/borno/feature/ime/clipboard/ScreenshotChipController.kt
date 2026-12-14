@@ -42,6 +42,12 @@ object ScreenshotChipController {
     @Volatile
     var pasteHandler: ((Uri) -> Unit)? = null
 
+    /** ক্লিপবোর্ড প্যানেলে জমা থাকা ছবিতে ট্যাপ করলে সার্ভিস এটা দিয়ে পেস্ট করে */
+    @Volatile
+    var pasteFileHandler: ((java.io.File) -> Unit)? = null
+
+    private var backspaceCount = 0
+
     @Volatile
     var deniedOnce: Boolean = false
 
@@ -60,6 +66,14 @@ object ScreenshotChipController {
 
     fun consume() {
         pendingUri = null
+        backspaceCount = 0
+    }
+
+    /** চিপ থাকা অবস্থায় ব্যাকস্পেস দুবার চাপলে চিপ সরে যায় (ছবি ক্লিপবোর্ডে থেকেই যায়) */
+    fun onBackspace() {
+        if (pendingUri == null) return
+        backspaceCount++
+        if (backspaceCount >= 2) consume()
     }
 
     fun hasPermission(context: Context): Boolean {
@@ -167,7 +181,11 @@ object ScreenshotChipController {
                 if (looksLikeScreenshot && isFresh) {
                     lastHandledId = id
                     pendingAt = System.currentTimeMillis()
-                    pendingUri = ContentUris.withAppendedId(collection, id)
+                    backspaceCount = 0
+                    val shotUri = ContentUris.withAppendedId(collection, id)
+                    pendingUri = shotUri
+                    // ছবিটা ক্লিপবোর্ডেও জমা রাখি, যাতে চিপ সরে গেলেও পরে পাওয়া যায়
+                    ClipImageStore.saveAsync(ctx, shotUri)
                 }
             }
         } catch (_: Exception) {

@@ -52,6 +52,7 @@ import com.codepotro.borno.data.langpack.LanguagePackRepository
 import com.codepotro.borno.data.layout.LayoutRepository
 import com.codepotro.borno.data.layout.PredefinedLayouts
 import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
+import com.codepotro.borno.feature.ime.clipboard.ClipImageStore
 import com.codepotro.borno.feature.ime.clipboard.ScreenshotChipController
 import com.codepotro.borno.feature.ime.clipboard.ScreenshotPaster
 import com.codepotro.borno.feature.ime.translate.TranslateController
@@ -301,6 +302,7 @@ class KiebordService : InputMethodService() {
     private lateinit var clipboardManager: SandboxedClipboardManager
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         clipboardManager.syncFromSystemClipboard(this, forceNotify = true)
+        ClipImageStore.captureFromClipboard(this)
     }
     private lateinit var userDictionaryRepo: UserDictionaryRepository
     private lateinit var bornoSuggestionChoiceRepo: BornoSuggestionChoiceRepository
@@ -462,24 +464,9 @@ class KiebordService : InputMethodService() {
         clipboardManager.syncFromSystemClipboard(this)
         ScreenshotChipController.refresh(this)
         ScreenshotChipController.pasteHandler = { uri -> ScreenshotPaster.paste(this, uri, serviceScope) }
-        TranslateController.textProvider = {
-            try {
-                currentInputConnection?.getTextBeforeCursor(1000, 0)?.toString().orEmpty()
-            } catch (_: Exception) {
-                ""
-            }
-        }
-        TranslateController.replaceHandler = { rawLength, newText ->
-            currentInputConnection?.let { ic ->
-                ic.beginBatchEdit()
-                ic.deleteSurroundingText(rawLength, 0)
-                ic.commitText(newText, 1)
-                ic.endBatchEdit()
-            }
-        }
-        TranslateController.isComposing = {
-            getTransliterationManager().isComposing || composingBuffer.isNotEmpty()
-        }
+        ScreenshotChipController.pasteFileHandler = { file -> ScreenshotPaster.pasteFile(this, file, serviceScope) }
+        TranslateController.realConnection = { realInputConnection() }
+        TranslateController.onBeforeSwitch = { resetComposingForConnectionSwitch() }
         userDictionaryRepo = UserDictionaryRepository.getInstance(this)
         bornoSuggestionChoiceRepo = BornoSuggestionChoiceRepository.getInstance(this)
         personalDictionaryRepo = PersonalDictionaryRepository.getInstance(this)
@@ -708,6 +695,34 @@ class KiebordService : InputMethodService() {
         lifecycleOwner.attachToView(win.decorView)
         updateWindowLayoutForFloating(preferencesState.isFloatingMode)
         syncNavigationBarAppearance(win)
+    }
+
+    /**
+     * অনুবাদ প্যানেল খোলা থাকলে কীবোর্ডের সব টাইপ আসল লেখার ঘরের বদলে অনুবাদ বক্সে (ভার্চুয়াল কানেকশনে) যায়।
+     */
+    override fun getCurrentInputConnection(): InputConnection? {
+        return if (TranslateController.panelOpen) {
+            TranslateController.virtualConnection
+        } else {
+            super.getCurrentInputConnection()
+        }
+    }
+
+    /** অ্যাপের আসল লেখার ঘরের কানেকশন (অনুবাদ বক্স খোলা থাকলেও) */
+    private fun realInputConnection(): InputConnection? = super.getCurrentInputConnection()
+
+    /** টাইপিং-কানেকশন বদলানোর আগে চলমান কম্পোজিং/সাজেশন পরিষ্কার করে দেয়। */
+    private fun resetComposingForConnectionSwitch() {
+        try {
+            currentInputConnection?.finishComposingText()
+        } catch (_: Exception) {
+        }
+        composingBuffer.clear()
+        try {
+            getTransliterationManager().reset()
+        } catch (_: Exception) {
+        }
+        activeSuggestions = emptyList()
     }
 
     override fun onComputeInsets(outInsets: Insets) {
@@ -1102,6 +1117,10 @@ class KiebordService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        // অন্য ঘর/অ্যাপে গেলে অনুবাদ বক্স বন্ধ করে দিই, যাতে নতুন ঘরের টাইপ বক্সে না জমে
+        if (TranslateController.panelOpen) {
+            TranslateController.closePanel()
+        }
         stopVoiceTypingSession()
         finishComposing()
         symbolModeAutoReturn.reset()
@@ -1209,6 +1228,9 @@ class KiebordService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         ScreenshotChipController.refresh(this)
+        if (TranslateController.panelOpen && !restarting) {
+            TranslateController.closePanel()
+        }
         if (!::voiceInputManager.isInitialized || !voiceInputManager.isListening) {
             voiceSessionTracker.reset()
         }
@@ -1245,6 +1267,10 @@ class KiebordService : InputMethodService() {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         lastKnownSelStart = newSelStart
         lastKnownSelEnd = newSelEnd
+        // অনুবাদ বক্স খোলা থাকলে আসল ঘরের বদল (অনুবাদ বসানো) টাইপিং-অবস্থায় হাত দেবে না
+        if (TranslateController.panelOpen) {
+            return
+        }
         if ((::voiceInputManager.isInitialized && voiceInputManager.isListening) || isApplyingVoiceEdit) {
             return
         }
@@ -1484,10 +1510,12 @@ class KiebordService : InputMethodService() {
         } catch (_: Exception) {}
         ScreenshotChipController.detach()
         ScreenshotChipController.pasteHandler = null
-        TranslateController.stop()
-        TranslateController.textProvider = null
-        TranslateController.replaceHandler = null
-        TranslateController.isComposing = null
+        if (TranslateController.panelOpen) {
+            TranslateController.closePanel()
+        }
+        TranslateController.realConnection = null
+        TranslateController.onBeforeSwitch = null
+        ScreenshotChipController.pasteFileHandler = null
         serviceScope.cancel()
         lifecycleOwner.onDestroy()
     }
@@ -2208,6 +2236,7 @@ class KiebordService : InputMethodService() {
                 }
             }
             KeyType.DELETE -> {
+                ScreenshotChipController.onBackspace()
                 val editorInfo = currentEditorInfoState ?: currentInputEditorInfo
                 val isPass = InputModeResolver.isPasswordField(editorInfo)
                 val isDirect = isPass || InputModeResolver.isDirectCommit(editorInfo) || PredefinedLayouts.isNumberLayout(activeLayout.id)
