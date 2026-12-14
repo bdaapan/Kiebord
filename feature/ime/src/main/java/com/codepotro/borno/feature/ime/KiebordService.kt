@@ -4250,8 +4250,8 @@ class KiebordService : InputMethodService() {
                     }
                 }
                 // ডিকশনারিতে নেই এমন বিকল্প (যেমন চাটা, যাল, ণানা, আমী) আগে বাদ যেত।
-                // এখন ডিকশনারি-সম্মত বিকল্পের পরে সর্বোচ্চ ৩টি দেখানো হয়, যাতে ইউজার নিজে বেছে নিতে পারে।
-                for (alt in nonDictionaryAlts.take(3)) {
+                // এখন ডিকশনারি-সম্মত বিকল্পের পরে সর্বোচ্চ ৫টি দেখানো হয়, যাতে ইউজার নিজে বেছে নিতে পারে।
+                for (alt in nonDictionaryAlts.take(5)) {
                     if (list.size < 12 && list.none { it.text == alt }) {
                         list.add(SuggestionCandidate(text = alt, isPrimary = false))
                     }
