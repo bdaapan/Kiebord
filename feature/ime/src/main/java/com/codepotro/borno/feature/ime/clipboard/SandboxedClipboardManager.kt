@@ -88,6 +88,8 @@ class SandboxedClipboardManager internal constructor(
         val targetContext = callingContext ?: appContext
         for (i in 0 until clipData.itemCount) {
             val item = clipData.getItemAt(i) ?: continue
+            // স্ক্রিনশট পেস্টের ফলব্যাকে রাখা ছবির Uri যেন ক্লিপবোর্ড ইতিহাসে লেখা হয়ে না ঢোকে
+            if (item.text == null && item.uri?.authority?.endsWith(".fileprovider") == true) continue
             val text = item.text?.toString()
                 ?: runCatching { item.coerceToText(targetContext)?.toString() }.getOrNull()
                 ?: item.htmlText?.let {

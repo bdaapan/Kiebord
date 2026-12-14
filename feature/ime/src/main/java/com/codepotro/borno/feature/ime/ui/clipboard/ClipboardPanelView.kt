@@ -244,6 +244,8 @@ fun ClipboardPanelView(
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            ScreenshotPermissionBanner()
+
             // 2. Main Content: 2-column Staggered Grid (Recent above Pinned)
             if (clips.isEmpty()) {
                 Box(

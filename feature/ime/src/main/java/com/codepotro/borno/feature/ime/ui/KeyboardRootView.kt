@@ -130,6 +130,10 @@ import com.codepotro.borno.feature.ime.ui.suggestion.ExpandedSuggestionsPanelVie
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionCandidate
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionLongPressDialog
 import com.codepotro.borno.feature.ime.ui.suggestion.SuggestionStripView
+import com.codepotro.borno.feature.ime.ui.translate.TranslateBar
+import com.codepotro.borno.feature.ime.ui.clipboard.ScreenshotPill
+import com.codepotro.borno.feature.ime.translate.TranslateController
+import com.codepotro.borno.feature.ime.clipboard.ScreenshotChipController
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -697,6 +701,22 @@ fun KeyboardRootView(
         }
     }
 
+    // সদ্য তোলা স্ক্রিনশট (থাকলে সাজেশন-বারে "স্ক্রিনশট পেস্ট করুন" চিপ দেখায়)
+    val screenshotUri = ScreenshotChipController.validPending()
+    LaunchedEffect(screenshotUri) {
+        if (screenshotUri != null) {
+            delay(ScreenshotChipController.remainingMs())
+            ScreenshotChipController.consume()
+        }
+    }
+
+    // অনুবাদ মোড চালু থাকলে লেখা দেখে অনুবাদ করার লুপ
+    LaunchedEffect(TranslateController.active) {
+        if (TranslateController.active) {
+            TranslateController.runLoop()
+        }
+    }
+
     LaunchedEffect(undoActionPillState) {
         if (undoActionPillState != null) {
             delay(8000)
@@ -1155,6 +1175,12 @@ fun KeyboardRootView(
                 onEmojiRowToggle?.invoke(showEmojiRow)
             }
             ToolbarAction.SHARE_BORNO -> Unit
+            ToolbarAction.TRANSLATE -> {
+                isToolsDrawerOpen = false
+                isToolbarOptionsVisible = false
+                isSuggestionsExpanded = false
+                TranslateController.toggle()
+            }
         }
     }
 
@@ -1172,6 +1198,7 @@ fun KeyboardRootView(
             ToolbarAction.CLIPBOARD -> isClipboardOpen
             ToolbarAction.TEXT_EDIT -> isTextEditOpen
             ToolbarAction.NUMBER_PAD -> isNumberPadActive
+            ToolbarAction.TRANSLATE -> TranslateController.active
             else -> false
         }
     }
@@ -1439,6 +1466,15 @@ fun KeyboardRootView(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
+                    } else if (TranslateController.active && !isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen && !TranslateController.isComposingNow()) {
+                        TranslateBar(
+                            onCommit = { TranslateController.commitResult() },
+                            onClose = { TranslateController.stop() },
+                            scaleFactor = scaleFactor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
                     } else if (displayedSuggestions.isNotEmpty() && !isToolbarOptionsVisible && !isToolsDrawerOpen) {
                         SuggestionStripView(
                             candidates = displayedSuggestions,
@@ -1474,7 +1510,7 @@ fun KeyboardRootView(
                                 .weight(1f)
                                 .fillMaxHeight()
                         )
-                    } else if (!isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen && (quickPasteClip != null || undoActionPillState != null)) {
+                    } else if (!isGesturing && !isToolbarOptionsVisible && !isToolsDrawerOpen && (screenshotUri != null || quickPasteClip != null || undoActionPillState != null)) {
                         val pillHeight = (35 * scaleFactor).coerceIn(24f, 40f).dp
                         val pillFontSize = (14 * scaleFactor).coerceIn(10f, 15f).sp
                         val pillIconSize = (18 * scaleFactor).coerceIn(12f, 20f).dp
@@ -1489,7 +1525,18 @@ fun KeyboardRootView(
                             horizontalArrangement = Arrangement.spacedBy((10 * scaleFactor).coerceIn(6f, 12f).dp, Alignment.CenterHorizontally)
                         ) {
                             // SHOW ONLY ONE PILL AT A TIME (never beside each other)
-                            if (quickPasteClip != null) {
+                            if (screenshotUri != null) {
+                                ScreenshotPill(
+                                    uri = screenshotUri,
+                                    height = pillHeight,
+                                    fontSize = pillFontSize,
+                                    horizontalPadding = pillPaddingH,
+                                    onClick = {
+                                        ScreenshotChipController.pasteHandler?.invoke(screenshotUri)
+                                        ScreenshotChipController.consume()
+                                    }
+                                )
+                            } else if (quickPasteClip != null) {
                                 val textToPaste = quickPasteClip.text
                                 val ellipsized = if (textToPaste.length > 20) textToPaste.take(20) + "…" else textToPaste
                                 Row(

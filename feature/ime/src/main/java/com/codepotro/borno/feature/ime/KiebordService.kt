@@ -52,6 +52,9 @@ import com.codepotro.borno.data.langpack.LanguagePackRepository
 import com.codepotro.borno.data.layout.LayoutRepository
 import com.codepotro.borno.data.layout.PredefinedLayouts
 import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
+import com.codepotro.borno.feature.ime.clipboard.ScreenshotChipController
+import com.codepotro.borno.feature.ime.clipboard.ScreenshotPaster
+import com.codepotro.borno.feature.ime.translate.TranslateController
 import com.codepotro.borno.feature.ime.gesture.CrossLanguageGestureDecoder
 import com.codepotro.borno.feature.ime.gesture.KeyCentroid
 import com.codepotro.borno.feature.ime.hardware.HardwareImeHost
@@ -457,6 +460,26 @@ class KiebordService : InputMethodService() {
                 ?.addPrimaryClipChangedListener(clipboardListener)
         } catch (_: Exception) {}
         clipboardManager.syncFromSystemClipboard(this)
+        ScreenshotChipController.refresh(this)
+        ScreenshotChipController.pasteHandler = { uri -> ScreenshotPaster.paste(this, uri, serviceScope) }
+        TranslateController.textProvider = {
+            try {
+                currentInputConnection?.getTextBeforeCursor(1000, 0)?.toString().orEmpty()
+            } catch (_: Exception) {
+                ""
+            }
+        }
+        TranslateController.replaceHandler = { rawLength, newText ->
+            currentInputConnection?.let { ic ->
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(rawLength, 0)
+                ic.commitText(newText, 1)
+                ic.endBatchEdit()
+            }
+        }
+        TranslateController.isComposing = {
+            getTransliterationManager().isComposing || composingBuffer.isNotEmpty()
+        }
         userDictionaryRepo = UserDictionaryRepository.getInstance(this)
         bornoSuggestionChoiceRepo = BornoSuggestionChoiceRepository.getInstance(this)
         personalDictionaryRepo = PersonalDictionaryRepository.getInstance(this)
@@ -1185,6 +1208,7 @@ class KiebordService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        ScreenshotChipController.refresh(this)
         if (!::voiceInputManager.isInitialized || !voiceInputManager.isListening) {
             voiceSessionTracker.reset()
         }
@@ -1458,6 +1482,12 @@ class KiebordService : InputMethodService() {
             (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                 ?.removePrimaryClipChangedListener(clipboardListener)
         } catch (_: Exception) {}
+        ScreenshotChipController.detach()
+        ScreenshotChipController.pasteHandler = null
+        TranslateController.stop()
+        TranslateController.textProvider = null
+        TranslateController.replaceHandler = null
+        TranslateController.isComposing = null
         serviceScope.cancel()
         lifecycleOwner.onDestroy()
     }

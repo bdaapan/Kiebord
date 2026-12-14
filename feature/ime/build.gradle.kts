@@ -120,5 +120,8 @@ dependencies {
     implementation(libs.androidx.emoji2.emojipicker)
     implementation(libs.androidx.emoji2)
 
+    // ইংরেজি <-> বাংলা অনুবাদ (ডিভাইসে চলে; প্রথমবার ভাষার ডাটা ডাউনলোড হয়)
+    implementation("com.google.mlkit:translate:17.0.3")
+
     testImplementation(libs.junit)
 }
