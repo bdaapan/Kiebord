@@ -19,6 +19,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // শুধু CI-তে -PabiSplit=true দিলে চালু হয়: প্রতিটা প্রসেসর-ধরনের (ABI) জন্য আলাদা ছোট APK তৈরি হয়
+    // (ফোনে arm64-v8a ইনস্টল করুন; পুরনো 32-বিট ফোনের জন্য armeabi-v7a)
+    splits {
+        abi {
+            isEnable = project.hasProperty("abiSplit")
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("KEYSTORE_FILE")
@@ -39,7 +50,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+            // -PdebugSignRelease=true দিলে রিলিজ বিল্ড ডিবাগ-কী দিয়ে সাইন হয় (নিজের পরীক্ষার ছোট APK-র জন্য)
+            signingConfig = if (project.hasProperty("debugSignRelease")) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release").takeIf { it.storeFile != null }
+            }
         }
         debug {
         }
