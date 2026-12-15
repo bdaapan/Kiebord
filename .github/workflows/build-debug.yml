@@ -39,7 +39,7 @@ jobs:
       - name: Build Debug APK
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug -PabiSplit=true --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
