@@ -15,7 +15,7 @@ data class KiebordPreferences(
     val showNumberRow: Boolean = false,
     val showKeyBorders: Boolean = true,
     val showKeyShadows: Boolean = true,
-    val showKeyPopups: Boolean = true,
+    val showKeyPopups: Boolean = false,
     val showSecondaryKeys: Boolean = true,
     val showGlobeKey: Boolean = true,
     val showEmojiKey: Boolean = false,
@@ -23,14 +23,14 @@ data class KiebordPreferences(
     val recentEmojis: List<String> = emptyList(),
 
     // Preferences & Haptics
-    val vibrateOnKeypress: Boolean = true,
+    val vibrateOnKeypress: Boolean = false,
     val vibrationType: String = VIBRATION_TYPE_HAPTIC,
     val vibrationStrength: Int = 50, // 0 - 100%
     val soundOnKeypress: Boolean = false,
     val soundVolume: Int = 100, // 1 - 100%
     val longPressDelayMs: Int = 300, // 100 - 600 ms
     val longPressPrimaryShortcutsEnabled: Boolean = true,
-    val longPressPrimaryShortcutsSecondary: Boolean = true,
+    val longPressPrimaryShortcutsSecondary: Boolean = false,
     val cursorTrackpadEnabled: Boolean = true,
     val spacebarSwipeMode: String = SPACEBAR_MODE_SWIPE_LAYOUT_HOLD_CURSOR,
     val oneHandedMode: String = ONE_HANDED_OFF,
@@ -46,7 +46,7 @@ data class KiebordPreferences(
     val longPressDeleteEnabled: Boolean = true,
     val selectiveDeleteEnabled: Boolean = true,
     val selectiveDeleteMode: String = DELETE_MODE_WORD,
-    val fastDeleteEnabled: Boolean = false,
+    val fastDeleteEnabled: Boolean = true,
     val volumeKeyGesturesEnabled: Boolean = false,
     val volumeKeyGestureAction: String = VOLUME_ACTION_MOVE_CURSOR,
 
@@ -60,13 +60,13 @@ data class KiebordPreferences(
 
     // Corrections & Suggestions
     val suggestionsEnabled: Boolean = true,
-    val nextWordPrediction: Boolean = true,
+    val nextWordPrediction: Boolean = false,
     val phoneticAutoCorrect: Boolean = true,
     val bengaliSmartPhonetic: Boolean = true,
     val bengaliShowRawInputCandidate: Boolean = true,
-    val bornoRememberSuggestionChoice: Boolean = false,
+    val bornoRememberSuggestionChoice: Boolean = true,
     val learnedWordsEnabled: Boolean = true,
-    val gestureTypingEnabled: Boolean = true,
+    val gestureTypingEnabled: Boolean = false,
     val showGestureTrail: Boolean = true,
     val autoCapitalization: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
@@ -93,7 +93,7 @@ data class KiebordPreferences(
     val extraRowOverrides: Map<String, Boolean> = emptyMap(),
 
     // Physical / Hardware Keyboard
-    val hardwareKeyboardEnabled: Boolean = true,
+    val hardwareKeyboardEnabled: Boolean = false,
     val hardwareShowToolbar: Boolean = true,
     val hardwareShowOnScreenKeyboard: Boolean = false,
     val hardwareLayoutSwitchShortcut: String = HW_SHORTCUT_CTRL_SPACE,

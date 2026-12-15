@@ -37,19 +37,19 @@ class KiebordPreferencesTest {
     @Test
     fun testBornoRememberSuggestionChoiceDefaultAndMutation() {
         val prefs = KiebordPreferences()
-        assertEquals(false, prefs.bornoRememberSuggestionChoice)
+        assertEquals(true, prefs.bornoRememberSuggestionChoice)
 
-        val enabledPrefs = prefs.copy(bornoRememberSuggestionChoice = true)
-        assertEquals(true, enabledPrefs.bornoRememberSuggestionChoice)
+        val disabledPrefs = prefs.copy(bornoRememberSuggestionChoice = false)
+        assertEquals(false, disabledPrefs.bornoRememberSuggestionChoice)
     }
 
     @Test
     fun testFastDeleteEnabledDefaultAndMutation() {
         val prefs = KiebordPreferences()
-        assertEquals(false, prefs.fastDeleteEnabled)
+        assertEquals(true, prefs.fastDeleteEnabled)
 
-        val enabledPrefs = prefs.copy(fastDeleteEnabled = true)
-        assertEquals(true, enabledPrefs.fastDeleteEnabled)
+        val disabledPrefs = prefs.copy(fastDeleteEnabled = false)
+        assertEquals(false, disabledPrefs.fastDeleteEnabled)
     }
 
     @Test
@@ -123,10 +123,10 @@ class KiebordPreferencesTest {
     @Test
     fun testLongPressPrimaryShortcutsSecondaryDefaultAndMutation() {
         val prefs = KiebordPreferences()
-        assertEquals(true, prefs.longPressPrimaryShortcutsSecondary)
+        assertEquals(false, prefs.longPressPrimaryShortcutsSecondary)
 
-        val primaryPrefs = prefs.copy(longPressPrimaryShortcutsSecondary = false)
-        assertEquals(false, primaryPrefs.longPressPrimaryShortcutsSecondary)
+        val secondaryPrefs = prefs.copy(longPressPrimaryShortcutsSecondary = true)
+        assertEquals(true, secondaryPrefs.longPressPrimaryShortcutsSecondary)
     }
 
     @Test
