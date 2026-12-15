@@ -186,6 +186,8 @@ fun TranslatePanel(
                 text = status,
                 color = foreground.copy(alpha = 0.75f),
                 fontSize = 12.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 6.dp)
             )
         }

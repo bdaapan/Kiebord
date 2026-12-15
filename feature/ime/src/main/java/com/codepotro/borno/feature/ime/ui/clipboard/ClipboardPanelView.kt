@@ -96,6 +96,10 @@ fun ClipboardPanelView(
     val recentClips = clips.filter { !it.isPinned }
     val pinnedImages = images.filter { com.codepotro.borno.feature.ime.clipboard.ClipImageStore.isPinned(it) }
     val recentImages = images.filter { !com.codepotro.borno.feature.ime.clipboard.ClipImageStore.isPinned(it) }
+    val recentItems = (recentClips.map { ClipListItem.TextClip(it) } + recentImages.map { ClipListItem.ImageClip(it) })
+        .sortedByDescending { it.time }
+    val pinnedItems = (pinnedClips.map { ClipListItem.TextClip(it) } + pinnedImages.map { ClipListItem.ImageClip(it) })
+        .sortedByDescending { it.time }
 
     val hasBackdrop = colorScheme.themeSpec?.background?.image != null || colorScheme.themeSpec?.background?.gradient != null
     val panelBg = if (hasBackdrop) Color.Transparent else colorScheme.containerBackground
@@ -287,13 +291,8 @@ fun ClipboardPanelView(
                     verticalItemSpacing = gridSpacing,
                     contentPadding = PaddingValues(bottom = 8.dp, top = 2.dp)
                 ) {
-                    // ছবি (স্ক্রিনশট / কপি করা ছবি) সবার ওপরে
-                    if (currentFilter == ClipboardFilter.ALL) {
-                        clipImageItems(recentImages, onImageClick, onImageDelete, onImagePin)
-                    }
-
-                    // Recent section FIRST (above)
-                    if (currentFilter == ClipboardFilter.ALL && recentClips.isNotEmpty()) {
+                    // সাম্প্রতিক: টেক্সট ও ছবি একসাথে এক তালিকায়, শেষে কপি করা সবার আগে
+                    if (currentFilter == ClipboardFilter.ALL && recentItems.isNotEmpty()) {
                         item(span = StaggeredGridItemSpan.FullLine) {
                             Text(
                                 text = "Recent",
@@ -303,19 +302,22 @@ fun ClipboardPanelView(
                                 modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
                             )
                         }
-                        items(recentClips, key = { it.id }) { entry ->
-                            ClipboardCard(
-                                entry = entry,
-                                onClick = { onClipClick(entry) },
-                                onLongClick = { previewEntry = entry },
-                                onTogglePin = { onTogglePin(entry) },
-                                isCompact = isCompact
+                        items(recentItems, key = { it.key }) { clipItem ->
+                            MixedClipCard(
+                                item = clipItem,
+                                isCompact = isCompact,
+                                onClipClick = onClipClick,
+                                onClipLongClick = { previewEntry = it },
+                                onTogglePin = onTogglePin,
+                                onImageClick = onImageClick,
+                                onImageDelete = onImageDelete,
+                                onImagePin = onImagePin
                             )
                         }
                     }
 
-                    // Pinned section SECOND (below)
-                    if (pinnedClips.isNotEmpty() || pinnedImages.isNotEmpty()) {
+                    // Pinned section SECOND (below): পিন করা টেক্সট ও ছবি
+                    if (pinnedItems.isNotEmpty()) {
                         item(span = StaggeredGridItemSpan.FullLine) {
                             Text(
                                 text = "Pinned",
@@ -325,16 +327,18 @@ fun ClipboardPanelView(
                                 modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
                             )
                         }
-                        items(pinnedClips, key = { it.id }) { entry ->
-                            ClipboardCard(
-                                entry = entry,
-                                onClick = { onClipClick(entry) },
-                                onLongClick = { previewEntry = entry },
-                                onTogglePin = { onTogglePin(entry) },
-                                isCompact = isCompact
+                        items(pinnedItems, key = { it.key }) { clipItem ->
+                            MixedClipCard(
+                                item = clipItem,
+                                isCompact = isCompact,
+                                onClipClick = onClipClick,
+                                onClipLongClick = { previewEntry = it },
+                                onTogglePin = onTogglePin,
+                                onImageClick = onImageClick,
+                                onImageDelete = onImageDelete,
+                                onImagePin = onImagePin
                             )
                         }
-                        clipImageItems(pinnedImages, onImageClick, onImageDelete, onImagePin, showHeader = false)
                     }
                 }
             }
@@ -615,5 +619,50 @@ private fun ClipboardCard(
                 modifier = Modifier.size(15.dp)
             )
         }
+    }
+}
+
+
+/** ক্লিপবোর্ড তালিকার একটা ঘর: টেক্সট বা ছবি; [time] দিয়ে একসাথে সাজানো হয় (নতুন আগে)। */
+private sealed interface ClipListItem {
+    val time: Long
+    val key: String
+
+    class TextClip(val entry: ClipboardEntry) : ClipListItem {
+        override val time: Long get() = entry.timestamp
+        override val key: String get() = "t_" + entry.id
+    }
+
+    class ImageClip(val file: java.io.File) : ClipListItem {
+        override val time: Long get() = file.lastModified()
+        override val key: String get() = "i_" + file.absolutePath
+    }
+}
+
+@Composable
+private fun MixedClipCard(
+    item: ClipListItem,
+    isCompact: Boolean,
+    onClipClick: (ClipboardEntry) -> Unit,
+    onClipLongClick: (ClipboardEntry) -> Unit,
+    onTogglePin: (ClipboardEntry) -> Unit,
+    onImageClick: (java.io.File) -> Unit,
+    onImageDelete: (java.io.File) -> Unit,
+    onImagePin: (java.io.File) -> Unit
+) {
+    when (item) {
+        is ClipListItem.TextClip -> ClipboardCard(
+            entry = item.entry,
+            onClick = { onClipClick(item.entry) },
+            onLongClick = { onClipLongClick(item.entry) },
+            onTogglePin = { onTogglePin(item.entry) },
+            isCompact = isCompact
+        )
+        is ClipListItem.ImageClip -> ClipImageCard(
+            file = item.file,
+            onClick = { onImageClick(item.file) },
+            onDelete = { onImageDelete(item.file) },
+            onPin = { onImagePin(item.file) }
+        )
     }
 }

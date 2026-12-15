@@ -27,3 +27,17 @@
 -keep class com.codepotro.borno.theme.** { *; }
 -keep class com.codepotro.borno.data.layout.** { *; }
 
+# ML Kit অনুবাদ (ছোট রিলিজ বিল্ডে কোড-ছাঁটাই যেন এগুলো না ভাঙে)
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_translate.** { *; }
+-keep class com.google.android.gms.internal.mlkit_common.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class com.google.firebase.encoders.** { *; }
+-keep class com.google.android.datatransport.** { *; }
+-keep class com.google.android.odml.** { *; }
+-keep class com.codepotro.borno.feature.ime.translate.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+
+

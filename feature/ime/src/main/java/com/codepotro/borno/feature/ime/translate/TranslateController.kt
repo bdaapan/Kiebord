@@ -152,8 +152,9 @@ object TranslateController {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            status = "অনুবাদ হয়নি — ইন্টারনেট সংযোগ দেখুন"
+        } catch (e: Exception) {
+            val reason = (e.message ?: "").replace('\n', ' ').take(110)
+            status = "অনুবাদ হয়নি [${e.javaClass.simpleName}] $reason"
             appliedSource = null
             delay(3000)
             lastTranslated = null

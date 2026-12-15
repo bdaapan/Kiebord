@@ -70,7 +70,7 @@ fun LazyStaggeredGridScope.clipImageItems(
 }
 
 @Composable
-private fun ClipImageCard(
+internal fun ClipImageCard(
     file: File,
     onClick: () -> Unit,
     onDelete: () -> Unit,

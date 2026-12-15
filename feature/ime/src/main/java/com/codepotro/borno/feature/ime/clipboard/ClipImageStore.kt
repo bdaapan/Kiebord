@@ -57,7 +57,8 @@ object ClipImageStore {
     fun isPinned(file: File): Boolean = file.name.startsWith(PIN_PREFIX)
 
     /** পিন করা থাকলে খুলে দেয়, না থাকলে পিন করে (ফাইলের নামের আগের অংশ বদলে) */
-    fun togglePin(context: Context, file: File) {
+    fun togglePin(context: Context, file: File): Boolean {
+        var ok = false
         try {
             val name = file.name
             val pinning = !name.startsWith(PIN_PREFIX)
@@ -68,12 +69,14 @@ object ClipImageStore {
             }
             val target = File(file.parentFile, newName)
             if (!target.exists() && file.renameTo(target)) {
+                ok = true
                 // পিন খুললে ২৪ ঘণ্টার মেয়াদ আবার এখান থেকে শুরু হয়
                 if (!pinning) target.setLastModified(System.currentTimeMillis())
             }
         } catch (_: Exception) {
         }
         version++
+        return ok
     }
 
     fun uriFor(context: Context, file: File): Uri =

@@ -1296,7 +1296,19 @@ fun KeyboardRootView(
                 images = remember(ClipImageStore.version) { ClipImageStore.list(context) },
                 onImageClick = { file -> ScreenshotChipController.pasteFileHandler?.invoke(file) },
                 onImageDelete = { file -> ClipImageStore.delete(context, file) },
-                onImagePin = { file -> ClipImageStore.togglePin(context, file) }
+                onImagePin = { file ->
+                    val wasPinned = ClipImageStore.isPinned(file)
+                    val done = ClipImageStore.togglePin(context, file)
+                    android.widget.Toast.makeText(
+                        context,
+                        when {
+                            !done -> "পিন করা যায়নি"
+                            wasPinned -> "ছবির পিন খোলা হয়েছে"
+                            else -> "ছবি পিন হয়েছে — নিচে Pinned অংশে আছে"
+                        },
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             )
         } else if (isEmojiOpen) {
             EmojiPanelView(
