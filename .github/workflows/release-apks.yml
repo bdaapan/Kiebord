@@ -1,0 +1,98 @@
+name: Release Test APKs
+
+# ব্যবহার: Actions ট্যাব -> "Release Test APKs" -> Run workflow -> নতুন ভার্সনের নাম লিখুন (যেমন v0.3.7-bd1)
+# শেষ হলে Releases সেকশনে ভার্সনটা নিজে থেকে তৈরি হয়ে যাবে, ভেতরে প্রসেসর-ভিত্তিক ৩টা APK থাকবে।
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'নতুন ভার্সনের নাম (আগে ব্যবহার হয়নি এমন, যেমন v0.3.7-bd1)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Stop if the tag already exists (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${{ github.event.inputs.tag }}" >/dev/null 2>&1; then
+            echo "::error::Tag ${{ github.event.inputs.tag }} already exists. Choose a new version name."
+            exit 1
+          fi
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Cargo NDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ runner.os }}
+
+      - name: Install cargo-ndk
+        run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk
+
+      - name: Install Android NDK 26.2.11394342
+        run: |
+          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.2.11394342"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.2.11394342" >> $GITHUB_ENV
+
+      - name: Build APKs (one per processor type)
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+        run: ./gradlew assembleDebug -PabiSplit=true --no-daemon
+
+      - name: Rename APKs with the version
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p out
+          for f in app/build/outputs/apk/debug/*.apk; do
+            base=$(basename "$f" .apk)
+            abi=$(echo "$base" | sed -E 's/^app-//; s/-debug$//')
+            cp "$f" "out/KieBoard-${TAG}-${abi}.apk"
+          done
+          ls -la out
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: KieBoard ${{ github.event.inputs.tag || github.ref_name }} (Test build)
+          prerelease: true
+          generate_release_notes: true
+          files: out/*.apk
+          body: |
+            ⚠️ পরীক্ষামূলক (test) বিল্ড — অন্যদের পরীক্ষা করার জন্য। / Test build for community testing.
+
+            **কোন ফাইলটা নামাবেন / Which file to download**
+            - `...-arm64-v8a.apk` → প্রায় সব আধুনিক ফোন / most modern phones
+            - `...-armeabi-v7a.apk` → পুরনো ৩২-বিট ফোন / older 32-bit phones
+            - `...-x86_64.apk` → এমুলেটর/বিরল ডিভাইস / emulators & rare devices
+
+            অনুবাদ প্রথমবার ব্যবহারে ইন্টারনেট থেকে ভাষার ডাটা নামে।
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
