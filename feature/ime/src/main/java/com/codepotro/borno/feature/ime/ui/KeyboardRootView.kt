@@ -1295,7 +1295,8 @@ fun KeyboardRootView(
                 onSyncRequest = { clipboardManager?.syncFromSystemClipboard(context) },
                 images = remember(ClipImageStore.version) { ClipImageStore.list(context) },
                 onImageClick = { file -> ScreenshotChipController.pasteFileHandler?.invoke(file) },
-                onImageDelete = { file -> ClipImageStore.delete(context, file) }
+                onImageDelete = { file -> ClipImageStore.delete(context, file) },
+                onImagePin = { file -> ClipImageStore.togglePin(context, file) }
             )
         } else if (isEmojiOpen) {
             EmojiPanelView(

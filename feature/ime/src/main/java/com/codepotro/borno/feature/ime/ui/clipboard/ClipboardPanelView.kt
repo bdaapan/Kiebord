@@ -81,7 +81,8 @@ fun ClipboardPanelView(
     onSyncRequest: (() -> Unit)? = null,
     images: List<java.io.File> = emptyList(),
     onImageClick: (java.io.File) -> Unit = {},
-    onImageDelete: (java.io.File) -> Unit = {}
+    onImageDelete: (java.io.File) -> Unit = {},
+    onImagePin: (java.io.File) -> Unit = {}
 ) {
     LaunchedEffect(Unit) {
         onSyncRequest?.invoke()
@@ -93,6 +94,8 @@ fun ClipboardPanelView(
 
     val pinnedClips = clips.filter { it.isPinned }
     val recentClips = clips.filter { !it.isPinned }
+    val pinnedImages = images.filter { com.codepotro.borno.feature.ime.clipboard.ClipImageStore.isPinned(it) }
+    val recentImages = images.filter { !com.codepotro.borno.feature.ime.clipboard.ClipImageStore.isPinned(it) }
 
     val hasBackdrop = colorScheme.themeSpec?.background?.image != null || colorScheme.themeSpec?.background?.gradient != null
     val panelBg = if (hasBackdrop) Color.Transparent else colorScheme.containerBackground
@@ -263,7 +266,7 @@ fun ClipboardPanelView(
                         fontSize = 14.sp
                     )
                 }
-            } else if (currentFilter == ClipboardFilter.PINNED && pinnedClips.isEmpty()) {
+            } else if (currentFilter == ClipboardFilter.PINNED && pinnedClips.isEmpty() && pinnedImages.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -286,7 +289,7 @@ fun ClipboardPanelView(
                 ) {
                     // ছবি (স্ক্রিনশট / কপি করা ছবি) সবার ওপরে
                     if (currentFilter == ClipboardFilter.ALL) {
-                        clipImageItems(images, onImageClick, onImageDelete)
+                        clipImageItems(recentImages, onImageClick, onImageDelete, onImagePin)
                     }
 
                     // Recent section FIRST (above)
@@ -312,7 +315,7 @@ fun ClipboardPanelView(
                     }
 
                     // Pinned section SECOND (below)
-                    if (pinnedClips.isNotEmpty()) {
+                    if (pinnedClips.isNotEmpty() || pinnedImages.isNotEmpty()) {
                         item(span = StaggeredGridItemSpan.FullLine) {
                             Text(
                                 text = "Pinned",
@@ -331,6 +334,7 @@ fun ClipboardPanelView(
                                 isCompact = isCompact
                             )
                         }
+                        clipImageItems(pinnedImages, onImageClick, onImageDelete, onImagePin, showHeader = false)
                     }
                 }
             }

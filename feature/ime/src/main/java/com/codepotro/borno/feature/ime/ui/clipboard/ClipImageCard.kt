@@ -15,7 +15,9 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,32 +33,38 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.codepotro.borno.feature.ime.clipboard.ClipImageStore
 import com.codepotro.borno.theme.KiebordTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** ক্লিপবোর্ড গ্রিডের শুরুতে ছবির অংশ ("Images" শিরোনাম + থাম্বনেইল টাইল)। */
+/** ক্লিপবোর্ড গ্রিডে ছবির অংশ (ঐচ্ছিক "Images" শিরোনাম + থাম্বনেইল টাইল)। */
 fun LazyStaggeredGridScope.clipImageItems(
     images: List<File>,
     onImageClick: (File) -> Unit,
-    onImageDelete: (File) -> Unit
+    onImageDelete: (File) -> Unit,
+    onImagePin: (File) -> Unit,
+    showHeader: Boolean = true
 ) {
     if (images.isEmpty()) return
-    item(span = StaggeredGridItemSpan.FullLine, key = "clip_images_header") {
-        Text(
-            text = "Images",
-            color = KiebordTheme.colorScheme.keyForeground.copy(alpha = 0.6f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
-        )
+    if (showHeader) {
+        item(span = StaggeredGridItemSpan.FullLine, key = "clip_images_header") {
+            Text(
+                text = "Images",
+                color = KiebordTheme.colorScheme.keyForeground.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
+            )
+        }
     }
     items(images, key = { it.absolutePath }) { file ->
         ClipImageCard(
             file = file,
             onClick = { onImageClick(file) },
-            onDelete = { onImageDelete(file) }
+            onDelete = { onImageDelete(file) },
+            onPin = { onImagePin(file) }
         )
     }
 }
@@ -65,9 +73,11 @@ fun LazyStaggeredGridScope.clipImageItems(
 private fun ClipImageCard(
     file: File,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onPin: () -> Unit
 ) {
     val colorScheme = KiebordTheme.colorScheme
+    val pinned = ClipImageStore.isPinned(file)
     val bitmap by produceState<ImageBitmap?>(null, file) {
         value = withContext(Dispatchers.IO) { loadFileThumbnail(file) }
     }
@@ -87,6 +97,23 @@ private fun ClipImageCard(
                 contentDescription = "Copied image",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().height(120.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(5.dp)
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(Color(0x99000000))
+                .clickable(onClick = onPin),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                contentDescription = if (pinned) "Unpin image" else "Pin image",
+                tint = if (pinned) colorScheme.accentColor else Color.White,
+                modifier = Modifier.size(15.dp)
             )
         }
         Box(

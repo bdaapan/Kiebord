@@ -14,12 +14,15 @@ import java.io.File
 
 /**
  * ক্লিপবোর্ডে ছবি জমা রাখার জায়গা (স্ক্রিনশট ও কপি করা ছবি)।
- * সর্বোচ্চ [MAX_ITEMS]টি ছবি থাকে, ২৪ ঘণ্টা পরে নিজে থেকে মুছে যায়। ছবি অ্যাপের নিজস্ব ফোল্ডারে থাকে।
+ * পিন-না-করা ছবি সর্বোচ্চ [MAX_ITEMS]টি থাকে এবং ২৪ ঘণ্টা পরে নিজে থেকে মুছে যায়।
+ * পিন করা ছবি সীমা ও মেয়াদের বাইরে, ইউজার নিজে না মোছা পর্যন্ত থাকে। ছবি অ্যাপের নিজস্ব ফোল্ডারে থাকে।
  */
 object ClipImageStore {
 
     private const val DIR = "clip_images"
-    private const val MAX_ITEMS = 12
+    private const val MAX_ITEMS = 50
+    private const val PIN_PREFIX = "pin_"
+    private const val IMG_PREFIX = "img_"
     private const val MAX_AGE_MS = 24L * 60 * 60 * 1000
 
     /** তালিকা বদলালে বাড়ে; UI এটা পড়ে নতুন করে আঁকে */
@@ -37,14 +40,40 @@ object ClipImageStore {
             ?: return emptyList()
         val now = System.currentTimeMillis()
         val keep = ArrayList<File>()
+        var unpinnedKept = 0
         for (f in files) {
-            if (now - f.lastModified() > MAX_AGE_MS || keep.size >= MAX_ITEMS) {
+            if (isPinned(f)) {
+                keep.add(f)
+            } else if (now - f.lastModified() > MAX_AGE_MS || unpinnedKept >= MAX_ITEMS) {
                 f.delete()
             } else {
                 keep.add(f)
+                unpinnedKept++
             }
         }
         return keep
+    }
+
+    fun isPinned(file: File): Boolean = file.name.startsWith(PIN_PREFIX)
+
+    /** পিন করা থাকলে খুলে দেয়, না থাকলে পিন করে (ফাইলের নামের আগের অংশ বদলে) */
+    fun togglePin(context: Context, file: File) {
+        try {
+            val name = file.name
+            val pinning = !name.startsWith(PIN_PREFIX)
+            val newName = if (pinning) {
+                PIN_PREFIX + name.removePrefix(IMG_PREFIX)
+            } else {
+                IMG_PREFIX + name.removePrefix(PIN_PREFIX)
+            }
+            val target = File(file.parentFile, newName)
+            if (!target.exists() && file.renameTo(target)) {
+                // পিন খুললে ২৪ ঘণ্টার মেয়াদ আবার এখান থেকে শুরু হয়
+                if (!pinning) target.setLastModified(System.currentTimeMillis())
+            }
+        } catch (_: Exception) {
+        }
+        version++
     }
 
     fun uriFor(context: Context, file: File): Uri =
@@ -75,7 +104,7 @@ object ClipImageStore {
             val resolver = context.contentResolver
             val mime = resolver.getType(source)?.takeIf { it.startsWith("image/") } ?: "image/png"
             val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "png"
-            val target = File(dir(context), "img_${System.currentTimeMillis()}.$ext")
+            val target = File(dir(context), "${IMG_PREFIX}${System.currentTimeMillis()}.$ext")
             resolver.openInputStream(source)?.use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             } ?: return null
