@@ -25,6 +25,9 @@ Codepotro-র। পরিবর্তনগুলো করেছেন **শ�
   Gboard-style; Bangladeshi wording normalisation for translated Bangla.
 - **Screenshot paste chip** and **image clipboard** (screenshots and copied images are kept in the clipboard panel,
   can be pinned; up to 50 unpinned images, 24-hour expiry), merged with text clips in newest-first order.
+- **Translator engines and settings:** choose on-device (ML Kit), Auto, Gemini-only or Groq-only; Idiomatic / Literal style;
+  API Keys screen (user's own Gemini / Groq keys, stored encrypted on the device); Downloaded Languages screen
+  (offline Bangla/English packs). Only the text typed in the translator box is ever sent to an online service.
 - Borno Phonetic: alternative (non-dictionary) spellings are now offered as suggestions
   (e.g. `chata` → ছাতা / চাটা, `ami` → আমি / আমী).
 - Changed default settings: vibrate on keypress, key popups, physical keyboard support, next-word prediction,

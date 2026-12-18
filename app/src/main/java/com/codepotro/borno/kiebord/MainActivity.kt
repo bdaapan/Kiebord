@@ -72,6 +72,9 @@ import com.codepotro.borno.kiebord.ui.settings.SettingsScreen
 import com.codepotro.borno.kiebord.ui.settings.SettingsUnifiedTopBar
 import com.codepotro.borno.kiebord.ui.settings.SmartGesturesScreen
 import com.codepotro.borno.kiebord.ui.settings.VoiceTypingScreen
+import com.codepotro.borno.kiebord.ui.settings.TranslatorScreen
+import com.codepotro.borno.kiebord.ui.settings.ApiKeysScreen
+import com.codepotro.borno.kiebord.ui.settings.TranslatorLanguagesScreen
 import com.codepotro.borno.feature.ime.clipboard.SandboxedClipboardManager
 import com.codepotro.borno.data.dictionary.BornoSuggestionChoiceRepository
 import com.codepotro.borno.data.dictionary.PersonalDictionaryRepository
@@ -817,6 +820,21 @@ fun KiebordSettingsApp(
                                 scope.launch { preferencesRepo.updateVoiceTypingProvider(provider) }
                             }
                         )
+                    }
+
+                    is SettingsScreen.Translator -> {
+                        TranslatorScreen(
+                            onOpenLanguages = { navigateTo(SettingsScreen.TranslatorLanguages) },
+                            onOpenApiKeys = { navigateTo(SettingsScreen.ApiKeys) }
+                        )
+                    }
+
+                    is SettingsScreen.ApiKeys -> {
+                        ApiKeysScreen()
+                    }
+
+                    is SettingsScreen.TranslatorLanguages -> {
+                        TranslatorLanguagesScreen()
                     }
 
                     is SettingsScreen.LanguageExtensions -> {

@@ -180,6 +180,16 @@ fun TranslatePanel(
             )
         }
 
+        val engineLabel = TranslateController.engineLabel
+        if (engineLabel.isNotEmpty() && TranslateController.status == null && !isEmpty) {
+            Text(
+                text = "ইঞ্জিন: $engineLabel",
+                color = foreground.copy(alpha = 0.55f),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+        }
+
         val status = TranslateController.status
         if (status != null) {
             Text(

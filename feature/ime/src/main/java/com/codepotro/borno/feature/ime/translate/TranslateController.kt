@@ -44,6 +44,10 @@ object TranslateController {
     var status by mutableStateOf<String?>(null)
         private set
 
+    /** শেষ অনুবাদ কোন ইঞ্জিন করেছে ("Gemini" / "Groq" / "অফলাইন") */
+    var engineLabel by mutableStateOf("")
+        private set
+
     /** আসল (অ্যাপের) InputConnection — সার্ভিস সেট করে দেয় */
     @Volatile
     var realConnection: (() -> InputConnection?)? = null
@@ -67,6 +71,11 @@ object TranslateController {
     private var lastSeen: String = ""
     private var lastTranslated: String? = null
     private var appliedSource: String? = null
+
+    /** ভাষার প্যাক মুছে ফেলার পর ডাকা হয়, যাতে পরের অনুবাদে আবার ডাউনলোড চেক হয়। */
+    fun invalidateReadyModels() {
+        readyModels.clear()
+    }
 
     private fun syncUi() {
         inputText = virtual.text
@@ -134,17 +143,11 @@ object TranslateController {
 
     private suspend fun translateNow(source: String, raw: String) {
         val toBengali = sourceIsBangla.not()
-        val key = if (toBengali) "en-bn" else "bn-en"
         try {
-            val translator = translatorFor(toBengali, key)
-            if (key !in readyModels) {
-                status = "প্রথমবার ভাষার ডাটা নামছে… (ইন্টারনেট লাগবে)"
-                translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
-                readyModels.add(key)
-            }
-            val out = translator.translate(source).awaitResult()
-            val result = if (toBengali) BdStyle.normalize(out) else out
+            val (text, label) = translateWithEngines(source, toBengali)
+            val result = if (toBengali) BdStyle.normalize(text) else text
             status = null
+            engineLabel = label
             // অনুবাদের মধ্যে ইউজার আরও লিখে ফেললে পুরনো ফল বসাই না
             if (virtual.text == raw) {
                 realConnection?.invoke()?.setComposingText(result, 1)
@@ -155,10 +158,53 @@ object TranslateController {
         } catch (e: Exception) {
             val reason = (e.message ?: "").replace('\n', ' ').take(110)
             status = "অনুবাদ হয়নি [${e.javaClass.simpleName}] $reason"
+            engineLabel = ""
             appliedSource = null
             delay(3000)
             lastTranslated = null
         }
+    }
+
+    /** সেটিংস অনুযায়ী ইঞ্জিন বেছে অনুবাদ করে; (অনুবাদ, ইঞ্জিনের নাম) ফেরত দেয়। */
+    private suspend fun translateWithEngines(source: String, toBengali: Boolean): Pair<String, String> {
+        val literal = TranslatorSettings.style == TranslatorSettings.STYLE_LITERAL
+        when (TranslatorSettings.engine) {
+            TranslatorSettings.ENGINE_GEMINI ->
+                return cloud(TranslatorSettings.PROVIDER_GEMINI, source, toBengali, literal)
+            TranslatorSettings.ENGINE_GROQ ->
+                return cloud(TranslatorSettings.PROVIDER_GROQ, source, toBengali, literal)
+            TranslatorSettings.ENGINE_AUTO -> {
+                // অনলাইন (Gemini, তারপর Groq) আগে; কিছু কাজ না করলে অফলাইনে ফিরে যাই
+                for (provider in listOf(TranslatorSettings.PROVIDER_GEMINI, TranslatorSettings.PROVIDER_GROQ)) {
+                    if (!TranslatorSettings.hasKeys(provider)) continue
+                    try {
+                        return cloud(provider, source, toBengali, literal)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // পরের ইঞ্জিন চেষ্টা
+                    }
+                }
+                return translateOnDevice(source, toBengali) to "অফলাইন"
+            }
+            else -> return translateOnDevice(source, toBengali) to "অফলাইন"
+        }
+    }
+
+    private suspend fun cloud(provider: String, source: String, toBengali: Boolean, literal: Boolean): Pair<String, String> {
+        val out = CloudTranslator.translate(provider, source, toBengali, literal)
+        return out to CloudTranslator.label(provider)
+    }
+
+    private suspend fun translateOnDevice(source: String, toBengali: Boolean): String {
+        val key = if (toBengali) "en-bn" else "bn-en"
+        val translator = translatorFor(toBengali, key)
+        if (key !in readyModels) {
+            status = "প্রথমবার ভাষার ডাটা নামছে… (ইন্টারনেট লাগবে)"
+            translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
+            readyModels.add(key)
+        }
+        return translator.translate(source).awaitResult()
     }
 
     private fun clearReal() {
