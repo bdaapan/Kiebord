@@ -3,11 +3,11 @@ package com.codepotro.borno.feature.ime.translate
 import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -22,7 +22,8 @@ import kotlin.coroutines.resumeWithException
  * বক্সে যা টাইপ করবেন সেটা অনুবাদ হয়ে ফোনের আসল লেখার ঘরে বসে যায়।
  * এন্টার/✓ চাপলে অনুবাদটা পাকা হয় ও বক্স খালি হয়; বক্স খালি থাকলে এন্টার আসল ঘরের কাজই করে (যেমন পাঠানো)।
  *
- * ভাষা: বাংলা ⇄ ইংরেজি (Google ML Kit, ডিভাইসে চলে; প্রথমবার ভাষার ডাটা ডাউনলোড হয়)।
+ * ভাষা: ১৬টি ভাষার যেকোনো জোড়া। ইঞ্জিন সেটিংস থেকে: Google ML Kit (অফলাইন, ডিফল্ট), Auto,
+ * Gemini, Google Translate API, ChatGPT, Grok, Groq।
  */
 object TranslateController {
 
@@ -36,15 +37,21 @@ object TranslateController {
     var inputCursor by mutableStateOf(0)
         private set
 
-    /** true হলে বাংলা → ইংরেজি, false হলে ইংরেজি → বাংলা */
-    var sourceIsBangla by mutableStateOf(true)
+    /** উৎস ও গন্তব্য ভাষার কোড (যেমন "bn", "en") */
+    var sourceLang by mutableStateOf("bn")
+        private set
+    var targetLang by mutableStateOf("en")
+        private set
+
+    /** ভাষা-বাছাইয়ের তালিকা কোনটার জন্য খোলা: 0 = বন্ধ, 1 = উৎস, 2 = গন্তব্য */
+    var pickerOpen by mutableIntStateOf(0)
         private set
 
     /** ডাউনলোড চলছে / ত্রুটির বার্তা */
     var status by mutableStateOf<String?>(null)
         private set
 
-    /** শেষ অনুবাদ কোন ইঞ্জিন করেছে ("Gemini" / "Groq" / "অফলাইন") */
+    /** শেষ অনুবাদ কোন ইঞ্জিন করেছে ("Gemini" / "Groq" / "অফলাইন" ...) */
     var engineLabel by mutableStateOf("")
         private set
 
@@ -90,9 +97,16 @@ object TranslateController {
         try { onBeforeSwitch?.invoke() } catch (_: Exception) { }
         virtual.clear()
         status = null
+        pickerOpen = 0
         lastSeen = ""
         lastTranslated = null
         appliedSource = null
+        // শেষবার বাছা ভাষা-জোড়া ফিরিয়ে আনি
+        try {
+            sourceLang = TranslatorSettings.sourceLang
+            targetLang = TranslatorSettings.targetLang
+        } catch (_: Exception) {
+        }
         panelOpen = true
     }
 
@@ -100,6 +114,7 @@ object TranslateController {
         try { onBeforeSwitch?.invoke() } catch (_: Exception) { }
         try { realConnection?.invoke()?.finishComposingText() } catch (_: Exception) { }
         panelOpen = false
+        pickerOpen = 0
         virtual.clear()
         status = null
         lastSeen = ""
@@ -107,12 +122,50 @@ object TranslateController {
         appliedSource = null
     }
 
-    /** ভাষা উল্টে দেয় (বাংলা ⇄ ইংরেজি); বক্সের লেখা থাকে, নতুন দিকে আবার অনুবাদ হয়। */
-    fun swapLanguages() {
-        sourceIsBangla = !sourceIsBangla
+    private fun languagesChanged() {
         lastTranslated = null
         appliedSource = null
         status = null
+        engineLabel = ""
+        try {
+            TranslatorSettings.sourceLang = sourceLang
+            TranslatorSettings.targetLang = targetLang
+        } catch (_: Exception) {
+        }
+    }
+
+    /** ভাষা উল্টে দেয়; বক্সের লেখা থাকে, নতুন দিকে আবার অনুবাদ হয়। */
+    fun swapLanguages() {
+        val s = sourceLang
+        sourceLang = targetLang
+        targetLang = s
+        pickerOpen = 0
+        languagesChanged()
+    }
+
+    /** ভাষা-বাছাইয়ের তালিকা খোলা/বন্ধ: which = 1 (উৎস) বা 2 (গন্তব্য) */
+    fun togglePicker(which: Int) {
+        pickerOpen = if (pickerOpen == which) 0 else which
+    }
+
+    /** তালিকা থেকে ভাষা বাছা; উৎস ও গন্তব্য এক হয়ে গেলে দুটো অদলবদল হয়। */
+    fun pickLanguage(code: String) {
+        when (pickerOpen) {
+            1 -> if (code == targetLang) {
+                targetLang = sourceLang
+                sourceLang = code
+            } else {
+                sourceLang = code
+            }
+            2 -> if (code == sourceLang) {
+                sourceLang = targetLang
+                targetLang = code
+            } else {
+                targetLang = code
+            }
+        }
+        pickerOpen = 0
+        languagesChanged()
     }
 
     /** প্যানেল খোলা থাকাকালীন LaunchedEffect থেকে চলে; প্যানেল বন্ধ হলে বাতিল হয়। */
@@ -132,6 +185,7 @@ object TranslateController {
                     lastTranslated = null
                     appliedSource = null
                     status = null
+                    engineLabel = ""
                 }
                 continue
             }
@@ -142,14 +196,15 @@ object TranslateController {
     }
 
     private suspend fun translateNow(source: String, raw: String) {
-        val toBengali = sourceIsBangla.not()
+        val src = sourceLang
+        val tgt = targetLang
         try {
-            val (text, label) = translateWithEngines(source, toBengali)
-            val result = if (toBengali) BdStyle.normalize(text) else text
+            val (text, label) = translateWithEngines(source, src, tgt)
+            val result = if (tgt == "bn") BdStyle.normalize(text) else text
             status = null
             engineLabel = label
-            // অনুবাদের মধ্যে ইউজার আরও লিখে ফেললে পুরনো ফল বসাই না
-            if (virtual.text == raw) {
+            // অনুবাদের মধ্যে ইউজার আরও লিখে ফেললে বা ভাষা বদলালে পুরনো ফল বসাই না
+            if (virtual.text == raw && src == sourceLang && tgt == targetLang) {
                 realConnection?.invoke()?.setComposingText(result, 1)
                 appliedSource = source
             }
@@ -166,39 +221,57 @@ object TranslateController {
     }
 
     /** সেটিংস অনুযায়ী ইঞ্জিন বেছে অনুবাদ করে; (অনুবাদ, ইঞ্জিনের নাম) ফেরত দেয়। */
-    private suspend fun translateWithEngines(source: String, toBengali: Boolean): Pair<String, String> {
+    private suspend fun translateWithEngines(source: String, src: String, tgt: String): Pair<String, String> {
         val literal = TranslatorSettings.style == TranslatorSettings.STYLE_LITERAL
-        when (TranslatorSettings.engine) {
-            TranslatorSettings.ENGINE_GEMINI ->
-                return cloud(TranslatorSettings.PROVIDER_GEMINI, source, toBengali, literal)
+        when (val engine = TranslatorSettings.engine) {
+            TranslatorSettings.ENGINE_GEMINI,
+            TranslatorSettings.ENGINE_GTRANSLATE,
+            TranslatorSettings.ENGINE_OPENAI,
+            TranslatorSettings.ENGINE_GROK,
             TranslatorSettings.ENGINE_GROQ ->
-                return cloud(TranslatorSettings.PROVIDER_GROQ, source, toBengali, literal)
+                // ইঞ্জিনের নাম আর প্রোভাইডারের নাম একই রাখা হয়েছে
+                return cloud(engine, source, src, tgt, literal)
             TranslatorSettings.ENGINE_AUTO -> {
-                // অনলাইন (Gemini, তারপর Groq) আগে; কিছু কাজ না করলে অফলাইনে ফিরে যাই
-                for (provider in listOf(TranslatorSettings.PROVIDER_GEMINI, TranslatorSettings.PROVIDER_GROQ)) {
-                    if (!TranslatorSettings.hasKeys(provider)) continue
-                    try {
-                        return cloud(provider, source, toBengali, literal)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // পরের ইঞ্জিন চেষ্টা
+                // ইন্টারনেট থাকলে: কী-ওয়ালা অনলাইন ইঞ্জিনগুলো ক্রমে চেষ্টা; না থাকলে বা সব ব্যর্থ হলে অফলাইন
+                if (TranslatorSettings.isOnline()) {
+                    for (provider in TranslatorSettings.ALL_PROVIDERS) {
+                        if (!TranslatorSettings.hasKeys(provider)) continue
+                        try {
+                            return cloud(provider, source, src, tgt, literal)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // পরের ইঞ্জিন চেষ্টা
+                        }
                     }
                 }
-                return translateOnDevice(source, toBengali) to "অফলাইন"
+                return translateOnDevice(source, src, tgt) to "অফলাইন"
             }
-            else -> return translateOnDevice(source, toBengali) to "অফলাইন"
+            else -> return translateOnDevice(source, src, tgt) to "অফলাইন"
         }
     }
 
-    private suspend fun cloud(provider: String, source: String, toBengali: Boolean, literal: Boolean): Pair<String, String> {
-        val out = CloudTranslator.translate(provider, source, toBengali, literal)
+    private suspend fun cloud(
+        provider: String,
+        source: String,
+        src: String,
+        tgt: String,
+        literal: Boolean
+    ): Pair<String, String> {
+        val out = CloudTranslator.translate(provider, source, src, tgt, literal)
         return out to CloudTranslator.label(provider)
     }
 
-    private suspend fun translateOnDevice(source: String, toBengali: Boolean): String {
-        val key = if (toBengali) "en-bn" else "bn-en"
-        val translator = translatorFor(toBengali, key)
+    private suspend fun translateOnDevice(source: String, src: String, tgt: String): String {
+        val key = "$src-$tgt"
+        val translator = translators.getOrPut(key) {
+            Translation.getClient(
+                TranslatorOptions.Builder()
+                    .setSourceLanguage(src)
+                    .setTargetLanguage(tgt)
+                    .build()
+            )
+        }
         if (key !in readyModels) {
             status = "প্রথমবার ভাষার ডাটা নামছে… (ইন্টারনেট লাগবে)"
             translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
@@ -242,16 +315,6 @@ object TranslateController {
         } catch (_: Exception) {
         }
     }
-
-    private fun translatorFor(toBengali: Boolean, key: String): Translator =
-        translators.getOrPut(key) {
-            Translation.getClient(
-                TranslatorOptions.Builder()
-                    .setSourceLanguage(if (toBengali) TranslateLanguage.ENGLISH else TranslateLanguage.BENGALI)
-                    .setTargetLanguage(if (toBengali) TranslateLanguage.BENGALI else TranslateLanguage.ENGLISH)
-                    .build()
-            )
-        }
 
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { value -> if (cont.isActive) cont.resume(value) }

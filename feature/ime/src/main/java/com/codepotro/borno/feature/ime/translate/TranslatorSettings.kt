@@ -2,6 +2,8 @@ package com.codepotro.borno.feature.ime.translate
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -13,31 +15,48 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * অনুবাদের সেটিংস: কোন ইঞ্জিন, কোন স্টাইল, মডেলের নাম ও API কী।
- * API কী ফোনের Android Keystore-এর চাবিতে এনক্রিপ্ট করে রাখা হয়; কখনো ফোনের বাইরে (অনুবাদ সার্ভার ছাড়া) যায় না।
+ * অনুবাদের সেটিংস: কোন ইঞ্জিন, কোন স্টাইল, ভাষা, মডেলের নাম ও API কী।
+ * API কী ফোনের Android Keystore-এর চাবিতে এনক্রিপ্ট করে রাখা হয়; অনুবাদ সার্ভার ছাড়া কোথাও যায় না।
  */
 object TranslatorSettings {
 
-    const val ENGINE_ONDEVICE = "ondevice"
+    // ---------- ইঞ্জিন ----------
+    const val ENGINE_ONDEVICE = "ondevice"      // Google ML Kit (ডিফল্ট, অফলাইন)
+    const val ENGINE_BERGAMOT = "bergamot"      // ভবিষ্যতে (এখনও চালু নয়)
     const val ENGINE_AUTO = "auto"
     const val ENGINE_GEMINI = "gemini"
+    const val ENGINE_GTRANSLATE = "gtranslate"  // Google Cloud Translation API
+    const val ENGINE_OPENAI = "openai"          // ChatGPT
+    const val ENGINE_GROK = "grok"              // xAI Grok
     const val ENGINE_GROQ = "groq"
+
+    // ---------- অনলাইন প্রোভাইডার (Auto-তে এই ক্রমে চেষ্টা হয়) ----------
+    const val PROVIDER_GEMINI = "gemini"
+    const val PROVIDER_GTRANSLATE = "gtranslate"
+    const val PROVIDER_OPENAI = "openai"
+    const val PROVIDER_GROK = "grok"
+    const val PROVIDER_GROQ = "groq"
+
+    val ALL_PROVIDERS: List<String> = listOf(
+        PROVIDER_GEMINI, PROVIDER_GTRANSLATE, PROVIDER_OPENAI, PROVIDER_GROK, PROVIDER_GROQ
+    )
 
     const val STYLE_IDIOMATIC = "idiomatic"
     const val STYLE_LITERAL = "literal"
 
-    const val PROVIDER_GEMINI = "gemini"
-    const val PROVIDER_GROQ = "groq"
-
     const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+    const val DEFAULT_OPENAI_MODEL = "gpt-5-mini"
+    const val DEFAULT_GROK_MODEL = "grok-4.7"
     const val DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
     private const val PREFS = "kieboard_translator"
     private var prefs: SharedPreferences? = null
+    private var appContext: Context? = null
 
     /** যেকোনো জায়গা থেকে (সার্ভিস/সেটিংস) আগে একবার ডাকতে হয়; বারবার ডাকলে ক্ষতি নেই। */
     fun init(context: Context) {
         if (prefs == null) {
+            appContext = context.applicationContext
             prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         }
     }
@@ -53,16 +72,47 @@ object TranslatorSettings {
         get() = p().getString("style", STYLE_IDIOMATIC) ?: STYLE_IDIOMATIC
         set(value) { p().edit().putString("style", value).apply() }
 
-    var geminiModel: String
-        get() = p().getString("gemini_model", DEFAULT_GEMINI_MODEL)?.ifBlank { DEFAULT_GEMINI_MODEL } ?: DEFAULT_GEMINI_MODEL
-        set(value) { p().edit().putString("gemini_model", value.trim()).apply() }
+    /** শেষবার বাছা ভাষা-জোড়া (ডিফল্ট: বাংলা → ইংরেজি) */
+    var sourceLang: String
+        get() = p().getString("source_lang", "bn")?.takeIf { TranslateLanguages.isValid(it) } ?: "bn"
+        set(value) { p().edit().putString("source_lang", value).apply() }
 
-    var groqModel: String
-        get() = p().getString("groq_model", DEFAULT_GROQ_MODEL)?.ifBlank { DEFAULT_GROQ_MODEL } ?: DEFAULT_GROQ_MODEL
-        set(value) { p().edit().putString("groq_model", value.trim()).apply() }
+    var targetLang: String
+        get() = p().getString("target_lang", "en")?.takeIf { TranslateLanguages.isValid(it) } ?: "en"
+        set(value) { p().edit().putString("target_lang", value).apply() }
 
-    fun model(provider: String): String =
-        if (provider == PROVIDER_GEMINI) geminiModel else groqModel
+    // ---------- মডেল ----------
+    fun defaultModel(provider: String): String = when (provider) {
+        PROVIDER_GEMINI -> DEFAULT_GEMINI_MODEL
+        PROVIDER_OPENAI -> DEFAULT_OPENAI_MODEL
+        PROVIDER_GROK -> DEFAULT_GROK_MODEL
+        PROVIDER_GROQ -> DEFAULT_GROQ_MODEL
+        else -> ""
+    }
+
+    fun model(provider: String): String {
+        val saved = p().getString("model_$provider", null)
+        return saved?.takeIf { it.isNotBlank() } ?: defaultModel(provider)
+    }
+
+    fun setModel(provider: String, value: String) {
+        p().edit().putString("model_$provider", value.trim()).apply()
+    }
+
+    // ---------- নেটওয়ার্ক ----------
+    /** ইন্টারনেট আছে কি না (Auto মোডে অনলাইন/অফলাইন বাছতে) */
+    fun isOnline(): Boolean {
+        val context = appContext ?: return false
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     // ---------- API কী (এনক্রিপ্টেড) ----------
 
@@ -90,6 +140,9 @@ object TranslatorSettings {
 
     fun hasKeys(provider: String): Boolean = keys(provider).isNotEmpty()
 
+    /** যেকোনো প্রোভাইডারের অন্তত একটা কী আছে কি না */
+    fun anyKeys(): Boolean = ALL_PROVIDERS.any { hasKeys(it) }
+
     /** তালিকায় দেখানোর জন্য মুখোশ-পরা রূপ, যেমন ••••poWb */
     fun maskedKeys(provider: String): List<String> =
         keys(provider).map { "••••" + it.takeLast(4) }
@@ -104,22 +157,22 @@ object TranslatorSettings {
         return true
     }
 
-    fun removeKey(provider: String, index: Int) {
-        // ডিক্রিপ্ট-না-হওয়া এন্ট্রি সরাসরি তালিকায় থাকে বলে এখানে মূল এনক্রিপ্টেড তালিকা ধরেই মোছা হয়
+    private fun validIndexes(provider: String): List<Int> {
         val decrypted = readEncrypted(provider).map { KeyVault.decrypt(it) }
+        return decrypted.indices.filter { decrypted[it] != null }
+    }
+
+    fun removeKey(provider: String, index: Int) {
         val list = readEncrypted(provider)
-        val validIndexes = decrypted.indices.filter { decrypted[it] != null }
-        val target = validIndexes.getOrNull(index) ?: return
+        val target = validIndexes(provider).getOrNull(index) ?: return
         list.removeAt(target)
         writeEncrypted(provider, list)
     }
 
     /** পরে কাজ করা কী-টাকে সামনে এনে "Active" করে দেয় */
     fun moveToFront(provider: String, index: Int) {
-        val decrypted = readEncrypted(provider).map { KeyVault.decrypt(it) }
         val list = readEncrypted(provider)
-        val validIndexes = decrypted.indices.filter { decrypted[it] != null }
-        val target = validIndexes.getOrNull(index) ?: return
+        val target = validIndexes(provider).getOrNull(index) ?: return
         if (target == 0) return
         val item = list.removeAt(target)
         list.add(0, item)

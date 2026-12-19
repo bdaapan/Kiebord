@@ -22,7 +22,58 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.codepotro.borno.feature.ime.translate.TranslatorSettings
 
-/** অনুবাদ: ইঞ্জিন (অফলাইন / অটো / Gemini / Groq) ও স্টাইল (Idiomatic / Literal) বাছাই */
+private data class EngineOption(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val selectable: Boolean = true
+)
+
+private val engineOptions = listOf(
+    EngineOption(
+        TranslatorSettings.ENGINE_ONDEVICE,
+        "Google ML Kit (default)",
+        "Offline, free — typing stays on this phone"
+    ),
+    EngineOption(
+        TranslatorSettings.ENGINE_BERGAMOT,
+        "Bergamot (free, offline)",
+        "Coming soon — Mozilla's open-source offline engine",
+        selectable = false
+    ),
+    EngineOption(
+        TranslatorSettings.ENGINE_AUTO,
+        "Auto",
+        "Online engine when internet is available, otherwise ML Kit. Needs at least one API key"
+    ),
+    EngineOption(
+        TranslatorSettings.ENGINE_GEMINI,
+        "Gemini",
+        "AI model — natural, idiomatic translation"
+    ),
+    EngineOption(
+        TranslatorSettings.ENGINE_GTRANSLATE,
+        "Google Translate API",
+        "Fast, consistent machine translation"
+    ),
+    EngineOption(
+        TranslatorSettings.ENGINE_OPENAI,
+        "ChatGPT (OpenAI)",
+        "AI model — natural, idiomatic translation"
+    ),
+    EngineOption(
+        TranslatorSettings.ENGINE_GROK,
+        "Grok (xAI)",
+        "AI model — natural, idiomatic translation"
+    ),
+    EngineOption(
+        TranslatorSettings.ENGINE_GROQ,
+        "Groq",
+        "Very fast open models, generous free quota"
+    )
+)
+
+/** অনুবাদ: ইঞ্জিন বাছাই, স্টাইল (Idiomatic / Literal), ভাষার প্যাক ও API কী-র পাতায় যাওয়া */
 @Composable
 fun TranslatorScreen(
     onOpenLanguages: () -> Unit,
@@ -35,14 +86,10 @@ fun TranslatorScreen(
     var engine by remember { mutableStateOf(TranslatorSettings.engine) }
     var style by remember { mutableStateOf(TranslatorSettings.style) }
 
-    fun pickEngine(value: String) {
-        TranslatorSettings.engine = value
-        engine = value
-    }
-
-    fun pickStyle(value: String) {
-        TranslatorSettings.style = value
-        style = value
+    val needsKeyWarning = when (engine) {
+        TranslatorSettings.ENGINE_AUTO -> !TranslatorSettings.anyKeys()
+        TranslatorSettings.ENGINE_ONDEVICE, TranslatorSettings.ENGINE_BERGAMOT -> false
+        else -> !TranslatorSettings.hasKeys(engine)
     }
 
     Column(
@@ -67,37 +114,38 @@ fun TranslatorScreen(
         SettingsCategoryHeader(title = "Translator Engine")
 
         SettingsGroup {
-            SettingsRadioOption(
-                title = "On-device (ML Kit)",
-                subtitle = "Offline — typing stays on this phone",
-                selected = engine == TranslatorSettings.ENGINE_ONDEVICE,
-                position = GroupPosition.TOP,
-                onSelect = { pickEngine(TranslatorSettings.ENGINE_ONDEVICE) }
-            )
-            SettingsRadioOption(
-                title = "Auto (recommended if you have a key)",
-                subtitle = "Gemini/Groq first, then on-device. Needs at least one API key (Settings > API Keys)",
-                selected = engine == TranslatorSettings.ENGINE_AUTO,
-                position = GroupPosition.MIDDLE,
-                onSelect = { pickEngine(TranslatorSettings.ENGINE_AUTO) }
-            )
-            SettingsRadioOption(
-                title = "Gemini only",
-                subtitle = "Usually the best Bangla quality. Only the translator box text is sent",
-                selected = engine == TranslatorSettings.ENGINE_GEMINI,
-                position = GroupPosition.MIDDLE,
-                onSelect = { pickEngine(TranslatorSettings.ENGINE_GEMINI) }
-            )
-            SettingsRadioOption(
-                title = "Groq only",
-                subtitle = "Fast, generous free quota. Only the translator box text is sent",
-                selected = engine == TranslatorSettings.ENGINE_GROQ,
-                position = GroupPosition.BOTTOM,
-                onSelect = { pickEngine(TranslatorSettings.ENGINE_GROQ) }
+            engineOptions.forEachIndexed { index, option ->
+                SettingsRadioOption(
+                    title = option.title,
+                    subtitle = option.subtitle,
+                    selected = engine == option.id,
+                    position = when (index) {
+                        0 -> GroupPosition.TOP
+                        engineOptions.lastIndex -> GroupPosition.BOTTOM
+                        else -> GroupPosition.MIDDLE
+                    },
+                    onSelect = {
+                        if (option.selectable) {
+                            TranslatorSettings.engine = option.id
+                            engine = option.id
+                        }
+                    }
+                )
+            }
+        }
+
+        if (needsKeyWarning) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "⚠ This engine needs an API key. Add one in API Keys, otherwise translation will fail" +
+                    (if (engine == TranslatorSettings.ENGINE_AUTO) " (Auto falls back to ML Kit)." else "."),
+                color = colors.accent,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 8.dp)
             )
         }
 
-        SettingsCategoryHeader(title = "Translation Style (online engines)")
+        SettingsCategoryHeader(title = "Translation Style (AI engines)")
 
         SettingsGroup {
             SettingsRadioOption(
@@ -105,14 +153,20 @@ fun TranslatorScreen(
                 subtitle = "Natural, sense-for-sense translation",
                 selected = style == TranslatorSettings.STYLE_IDIOMATIC,
                 position = GroupPosition.TOP,
-                onSelect = { pickStyle(TranslatorSettings.STYLE_IDIOMATIC) }
+                onSelect = {
+                    TranslatorSettings.style = TranslatorSettings.STYLE_IDIOMATIC
+                    style = TranslatorSettings.STYLE_IDIOMATIC
+                }
             )
             SettingsRadioOption(
                 title = "Literal",
                 subtitle = "Close, word-for-word translation",
                 selected = style == TranslatorSettings.STYLE_LITERAL,
                 position = GroupPosition.BOTTOM,
-                onSelect = { pickStyle(TranslatorSettings.STYLE_LITERAL) }
+                onSelect = {
+                    TranslatorSettings.style = TranslatorSettings.STYLE_LITERAL
+                    style = TranslatorSettings.STYLE_LITERAL
+                }
             )
         }
 
@@ -121,7 +175,7 @@ fun TranslatorScreen(
         SettingsGroup {
             SettingsNavigationItem(
                 title = "API Keys",
-                subtitle = "Gemini & Groq keys for online translation",
+                subtitle = "Get and manage keys for online engines",
                 icon = Icons.Outlined.Key,
                 position = GroupPosition.ALONE,
                 showChevron = true,
@@ -132,7 +186,7 @@ fun TranslatorScreen(
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "Online engines send only the text typed in the translator box to the chosen service " +
-                "(never your normal typing or passwords). The on-device engine never sends anything. " +
+                "(never your normal typing or passwords). ML Kit never sends anything. " +
                 "Some free plans may use your text to improve their products — avoid translating private text with them.",
             color = colors.textSecondary,
             fontSize = 12.sp,

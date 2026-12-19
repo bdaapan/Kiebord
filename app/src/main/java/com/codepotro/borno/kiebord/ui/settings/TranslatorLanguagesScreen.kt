@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.codepotro.borno.feature.ime.translate.OnDeviceModels
+import com.codepotro.borno.feature.ime.translate.TranslateLanguages
 import kotlinx.coroutines.launch
 
 /** অফলাইন অনুবাদের ভাষার প্যাক (বাংলা, ইংরেজি): নামানো বা মুছে ফেলা। */
@@ -58,7 +59,7 @@ fun TranslatorLanguagesScreen() {
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         Text(
-            "$count downloaded • about ${count * 30} MB",
+            "$count of ${OnDeviceModels.languages.size} downloaded • about ${count * 30} MB",
             color = colors.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold
@@ -83,7 +84,12 @@ fun TranslatorLanguagesScreen() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(name, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Text(
+                        "$name  •  ${TranslateLanguages.nameBn(code)}",
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp
+                    )
                     Text(
                         when {
                             working -> "Working…"
@@ -132,6 +138,12 @@ fun TranslatorLanguagesScreen() {
             Spacer(modifier = Modifier.height(12.dp))
             Text(message.orEmpty(), color = colors.textPrimary, fontSize = 14.sp)
         }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            "Bergamot language packs will appear here when the Bergamot engine is added.",
+            color = colors.textSecondary,
+            fontSize = 12.sp
+        )
         Spacer(modifier = Modifier.height(24.dp))
     }
 }

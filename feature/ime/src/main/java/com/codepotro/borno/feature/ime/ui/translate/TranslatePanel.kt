@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.codepotro.borno.feature.ime.translate.TranslateController
+import com.codepotro.borno.feature.ime.translate.TranslateLanguages
 import com.codepotro.borno.theme.KiebordTheme
 import com.codepotro.borno.theme.effectiveToolbarForeground
 import kotlinx.coroutines.delay
@@ -64,8 +67,9 @@ fun TranslatePanel(
     val fontFamily = KiebordTheme.fontFamily
     val foreground = colorScheme.effectiveToolbarForeground
 
-    val sourceLabel = if (TranslateController.sourceIsBangla) "বাংলা" else "ইংরেজি"
-    val targetLabel = if (TranslateController.sourceIsBangla) "ইংরেজি" else "বাংলা"
+    val sourceLabel = TranslateLanguages.nameBn(TranslateController.sourceLang)
+    val targetLabel = TranslateLanguages.nameBn(TranslateController.targetLang)
+    val picker = TranslateController.pickerOpen
 
     val text = TranslateController.inputText
     val cursor = TranslateController.inputCursor.coerceIn(0, text.length)
@@ -135,7 +139,7 @@ fun TranslatePanel(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            LanguageChip(label = sourceLabel, onClick = { TranslateController.swapLanguages() })
+            LanguageChip(label = sourceLabel, active = picker == 1, onClick = { TranslateController.togglePicker(1) })
 
             Box(
                 modifier = Modifier
@@ -153,10 +157,28 @@ fun TranslatePanel(
                 )
             }
 
-            LanguageChip(label = targetLabel, onClick = { TranslateController.swapLanguages() })
+            LanguageChip(label = targetLabel, active = picker == 2, onClick = { TranslateController.togglePicker(2) })
 
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.width(38.dp))
+        }
+
+        if (picker != 0) {
+            val selected = if (picker == 1) TranslateController.sourceLang else TranslateController.targetLang
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TranslateLanguages.all.forEach { lang ->
+                    LanguageChip(
+                        label = lang.nameBn,
+                        active = lang.code == selected,
+                        onClick = { TranslateController.pickLanguage(lang.code) }
+                    )
+                }
+            }
         }
 
         Box(
@@ -205,14 +227,17 @@ fun TranslatePanel(
 }
 
 @Composable
-private fun LanguageChip(label: String, onClick: () -> Unit) {
+private fun LanguageChip(label: String, active: Boolean = false, onClick: () -> Unit) {
     val colorScheme = KiebordTheme.colorScheme
     Box(
         modifier = Modifier
             .clip(CircleShape)
             .background(colorScheme.keyBackground)
+            .then(
+                if (active) Modifier.border(BorderStroke(1.5.dp, colorScheme.accentColor), CircleShape) else Modifier
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 9.dp),
+            .padding(horizontal = 18.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

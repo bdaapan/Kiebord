@@ -8,27 +8,54 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * অনলাইন অনুবাদ: Google Gemini ও Groq (ইউজারের নিজের API কী দিয়ে)।
- * শুধু অনুবাদ-বক্সের লেখাটা পাঠানো হয়, কীবোর্ডের বাকি টাইপিং (পাসওয়ার্ড ইত্যাদি) কখনো না।
+ * অনলাইন অনুবাদ: Google Gemini, Google Translate API, ChatGPT (OpenAI), Grok (xAI) ও Groq —
+ * ইউজারের নিজের API কী দিয়ে। শুধু অনুবাদ-বক্সের লেখাটা পাঠানো হয়,
+ * কীবোর্ডের বাকি টাইপিং (পাসওয়ার্ড ইত্যাদি) কখনো না।
  */
 object CloudTranslator {
 
     class CloudException(val httpCode: Int, message: String) : Exception(message)
 
     private const val GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+    private const val GTRANSLATE_URL = "https://translation.googleapis.com/language/translate/v2"
+    private const val OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+    private const val GROK_URL = "https://api.x.ai/v1/chat/completions"
     private const val GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
+    fun label(provider: String): String = when (provider) {
+        TranslatorSettings.PROVIDER_GEMINI -> "Gemini"
+        TranslatorSettings.PROVIDER_GTRANSLATE -> "Google Translate"
+        TranslatorSettings.PROVIDER_OPENAI -> "ChatGPT"
+        TranslatorSettings.PROVIDER_GROK -> "Grok"
+        TranslatorSettings.PROVIDER_GROQ -> "Groq"
+        else -> provider
+    }
+
     /** সংরক্ষিত কী-গুলো একে একে চেষ্টা করে; একটা কাজ করলেই ফল ফেরত দেয়। */
-    suspend fun translate(provider: String, text: String, toBengali: Boolean, literal: Boolean): String {
+    suspend fun translate(provider: String, text: String, src: String, tgt: String, literal: Boolean): String {
         val keys = TranslatorSettings.keys(provider)
         if (keys.isEmpty()) throw CloudException(0, "কোনো ${label(provider)} API কী নেই")
         var last: CloudException? = null
         for ((index, key) in keys.withIndex()) {
             try {
-                val out = if (provider == TranslatorSettings.PROVIDER_GEMINI) {
-                    gemini(text, toBengali, literal, key)
-                } else {
-                    groq(text, toBengali, literal, key)
+                val out = when (provider) {
+                    TranslatorSettings.PROVIDER_GEMINI -> gemini(text, src, tgt, literal, key)
+                    TranslatorSettings.PROVIDER_GTRANSLATE -> googleTranslate(text, src, tgt, key)
+                    TranslatorSettings.PROVIDER_OPENAI -> chatCompatible(
+                        OPENAI_URL, key, TranslatorSettings.model(provider), text, src, tgt, literal,
+                        temperature = false,
+                        reasoningLow = TranslatorSettings.model(provider).startsWith("gpt-5")
+                    )
+                    TranslatorSettings.PROVIDER_GROK -> chatCompatible(
+                        GROK_URL, key, TranslatorSettings.model(provider), text, src, tgt, literal,
+                        temperature = true, reasoningLow = false
+                    )
+                    TranslatorSettings.PROVIDER_GROQ -> chatCompatible(
+                        GROQ_URL, key, TranslatorSettings.model(provider), text, src, tgt, literal,
+                        temperature = true,
+                        reasoningLow = TranslatorSettings.model(provider).contains("gpt-oss")
+                    )
+                    else -> throw CloudException(0, "অজানা ইঞ্জিন")
                 }
                 if (index > 0) TranslatorSettings.moveToFront(provider, index)
                 return out
@@ -41,26 +68,24 @@ object CloudTranslator {
         throw last ?: CloudException(0, "অনুবাদ ব্যর্থ")
     }
 
-    fun label(provider: String) = if (provider == TranslatorSettings.PROVIDER_GEMINI) "Gemini" else "Groq"
-
     /** সেটিংসের "Test" বাটনের জন্য: ছোট একটা বাক্য অনুবাদ করে ফল বা ত্রুটি ফেরত দেয়। */
     suspend fun test(provider: String): String = try {
-        val out = translate(provider, "Hello, how are you today?", toBengali = true, literal = false)
+        val out = translate(provider, "Hello, how are you today?", "en", "bn", literal = false)
         "✓ ${label(provider)} কাজ করছে: $out"
     } catch (e: Exception) {
         "✗ ${label(provider)}: ${e.message}"
     }
 
-    private fun systemPrompt(toBengali: Boolean, literal: Boolean): String {
-        val from = if (toBengali) "English" else "Bangla (Bengali)"
-        val to = if (toBengali) "Bangla (Bengali)" else "English"
+    private fun systemPrompt(src: String, tgt: String, literal: Boolean): String {
+        val from = TranslateLanguages.nameEn(src)
+        val to = TranslateLanguages.nameEn(tgt)
         val style = if (literal) {
             "Translate as close to word-for-word as the target grammar allows, keeping the original sentence structure."
         } else {
             "Translate naturally and idiomatically, sense-for-sense, so it reads like text written by a native speaker. " +
                 "Keep the original tone, politeness level and emoji."
         }
-        val bangladesh = if (toBengali) {
+        val bangladesh = if (tgt == "bn") {
             " Write standard Bangladeshi Bangla as used in Bangladesh (for example পানি, গোসল, নাশতা, দাদি, নানি), " +
                 "not West Bengal or Kolkata usage."
         } else {
@@ -73,12 +98,12 @@ object CloudTranslator {
             "If it is already in $to, return it unchanged."
     }
 
-    private suspend fun gemini(text: String, toBengali: Boolean, literal: Boolean, key: String): String {
-        val model = TranslatorSettings.geminiModel.removePrefix("models/")
+    private suspend fun gemini(text: String, src: String, tgt: String, literal: Boolean, key: String): String {
+        val model = TranslatorSettings.model(TranslatorSettings.PROVIDER_GEMINI).removePrefix("models/")
         val body = JSONObject()
             .put(
                 "systemInstruction",
-                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(toBengali, literal))))
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(src, tgt, literal))))
             )
             .put(
                 "contents",
@@ -115,26 +140,47 @@ object CloudTranslator {
         return result
     }
 
-    private suspend fun groq(text: String, toBengali: Boolean, literal: Boolean, key: String): String {
-        val model = TranslatorSettings.groqModel
+    /** Google Cloud Translation (Basic, v2): প্রচলিত মেশিন-অনুবাদ, দ্রুত ও সুসংগত */
+    private suspend fun googleTranslate(text: String, src: String, tgt: String, key: String): String {
+        val body = JSONObject()
+            .put("q", text)
+            .put("source", TranslateLanguages.googleCode(src))
+            .put("target", TranslateLanguages.googleCode(tgt))
+            .put("format", "text")
+            .toString()
+        val (code, response) = post(GTRANSLATE_URL, mapOf("x-goog-api-key" to key), body)
+        if (code !in 200..299) throw CloudException(code, errorMessage(code, response))
+        val translated = JSONObject(response).optJSONObject("data")
+            ?.optJSONArray("translations")?.optJSONObject(0)?.optString("translatedText", "").orEmpty()
+        val result = translated.trim()
+        if (result.isEmpty()) throw CloudException(200, "খালি উত্তর")
+        return result
+    }
+
+    /** OpenAI-সামঞ্জস্যপূর্ণ chat/completions (ChatGPT, Grok, Groq একই ধাঁচের) */
+    private suspend fun chatCompatible(
+        url: String,
+        key: String,
+        model: String,
+        text: String,
+        src: String,
+        tgt: String,
+        literal: Boolean,
+        temperature: Boolean,
+        reasoningLow: Boolean
+    ): String {
         val body = JSONObject()
             .put("model", model)
             .put(
                 "messages",
                 JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", systemPrompt(toBengali, literal)))
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt(src, tgt, literal)))
                     .put(JSONObject().put("role", "user").put("content", text))
             )
-            .put("temperature", 0.2)
             .put("stream", false)
-        if (model.contains("gpt-oss")) {
-            body.put("reasoning_effort", "low")
-        }
-        val (code, response) = post(
-            GROQ_URL,
-            mapOf("Authorization" to "Bearer $key"),
-            body.toString()
-        )
+        if (temperature) body.put("temperature", 0.2)
+        if (reasoningLow) body.put("reasoning_effort", "low")
+        val (code, response) = post(url, mapOf("Authorization" to "Bearer $key"), body.toString())
         if (code !in 200..299) throw CloudException(code, errorMessage(code, response))
         val content = JSONObject(response).optJSONArray("choices")
             ?.optJSONObject(0)?.optJSONObject("message")?.optString("content", "").orEmpty()
