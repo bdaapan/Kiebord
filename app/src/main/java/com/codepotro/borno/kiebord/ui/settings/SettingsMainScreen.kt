@@ -27,8 +27,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -259,24 +257,6 @@ fun SettingsMainScreen(
                 icon = Icons.Outlined.Mic,
                 position = GroupPosition.BOTTOM,
                 onClick = { onNavigate(SettingsScreen.VoiceTyping) }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        SettingsGroup {
-            SettingsNavigationItem(
-                title = "API Keys",
-                icon = Icons.Outlined.Key,
-                position = GroupPosition.TOP,
-                onClick = { onNavigate(SettingsScreen.ApiKeys) }
-            )
-
-            SettingsNavigationItem(
-                title = "Translator",
-                icon = Icons.Outlined.Translate,
-                position = GroupPosition.BOTTOM,
-                onClick = { onNavigate(SettingsScreen.Translator) }
             )
         }
 

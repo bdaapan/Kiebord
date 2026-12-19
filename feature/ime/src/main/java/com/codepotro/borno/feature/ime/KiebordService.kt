@@ -56,7 +56,6 @@ import com.codepotro.borno.feature.ime.clipboard.ClipImageStore
 import com.codepotro.borno.feature.ime.clipboard.ScreenshotChipController
 import com.codepotro.borno.feature.ime.clipboard.ScreenshotPaster
 import com.codepotro.borno.feature.ime.translate.TranslateController
-import com.codepotro.borno.feature.ime.translate.TranslatorSettings
 import com.codepotro.borno.feature.ime.gesture.CrossLanguageGestureDecoder
 import com.codepotro.borno.feature.ime.gesture.KeyCentroid
 import com.codepotro.borno.feature.ime.hardware.HardwareImeHost
@@ -466,7 +465,6 @@ class KiebordService : InputMethodService() {
         ScreenshotChipController.refresh(this)
         ScreenshotChipController.pasteHandler = { uri -> ScreenshotPaster.paste(this, uri, serviceScope) }
         ScreenshotChipController.pasteFileHandler = { file -> ScreenshotPaster.pasteFile(this, file, serviceScope) }
-        TranslatorSettings.init(this)
         TranslateController.realConnection = { realInputConnection() }
         TranslateController.onBeforeSwitch = { resetComposingForConnectionSwitch() }
         userDictionaryRepo = UserDictionaryRepository.getInstance(this)
