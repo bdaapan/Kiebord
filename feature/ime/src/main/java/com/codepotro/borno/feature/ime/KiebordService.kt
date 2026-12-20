@@ -46,6 +46,7 @@ import com.codepotro.borno.common.model.KeyType
 import com.codepotro.borno.common.model.KeyboardLayoutDef
 import com.codepotro.borno.common.model.ShiftState
 import com.codepotro.borno.data.dictionary.BornoSuggestionChoiceRepository
+import com.codepotro.borno.data.dictionary.LearnedWordsAutoBackup
 import com.codepotro.borno.data.dictionary.PersonalDictionaryRepository
 import com.codepotro.borno.data.dictionary.UserDictionaryRepository
 import com.codepotro.borno.data.langpack.LanguagePackRepository
@@ -1112,6 +1113,7 @@ class KiebordService : InputMethodService() {
         lastDeletedBatchState = null
         resetPanelsOnNextShow = true
         super.onWindowHidden()
+        serviceScope.launch(Dispatchers.IO) { LearnedWordsAutoBackup.backupIfDue(applicationContext) }
         navBarInsetBottomPx = 0
         lifecycleOwner.onStop()
     }

@@ -57,8 +57,46 @@ class UserDictionaryRepository internal constructor(private val baseDir: File) {
         File(baseDir, "user_dict_data.json")
     }
 
+    private val loadJob: Job
+
     init {
-        loadFromDisk()
+        loadJob = loadFromDisk()
+    }
+
+    /** Suspends until the learned words saved on disk are in memory. */
+    suspend fun awaitLoaded() = loadJob.join()
+
+    /** The learned data that is also saved to disk (transient words are left out). */
+    fun snapshot(): LearnedUsage {
+        fun learned(map: Map<String, Int>) = map.filter { (word, count) ->
+            count >= MIN_LEARN_OCCURRENCES && word.length >= MIN_LEARN_LENGTH
+        }.toSortedMap()
+        val bigrams = bigramFrequencies.entries
+            .filter { it.key.length >= MIN_LEARN_LENGTH }
+            .associate { it.key to learned(it.value) }
+            .filterValues { it.isNotEmpty() }
+            .toSortedMap()
+        return LearnedUsage(learned(wordFrequencies), bigrams, learned(gestureWords))
+    }
+
+    /** Adds [usage] to the current data, keeping the larger count for each entry. */
+    fun merge(usage: LearnedUsage) {
+        fun mergeInto(target: ConcurrentHashMap<String, Int>, source: Map<String, Int>) {
+            source.forEach { (word, count) ->
+                if (word.length in MIN_LEARN_LENGTH..MAX_WORD_LENGTH && count >= MIN_LEARN_OCCURRENCES) {
+                    target.merge(word, count.coerceAtMost(100_000)) { old, new -> maxOf(old, new) }
+                }
+            }
+        }
+        mergeInto(wordFrequencies, usage.words)
+        mergeInto(gestureWords, usage.gestures)
+        usage.bigrams.forEach { (prev, next) ->
+            if (prev.length in MIN_LEARN_LENGTH..MAX_WORD_LENGTH) {
+                mergeInto(bigramFrequencies.computeIfAbsent(prev) { ConcurrentHashMap() }, next)
+            }
+        }
+        refreshLearnedWordsFlow()
+        scheduleDebouncedSave()
     }
 
     /**
@@ -358,8 +396,8 @@ class UserDictionaryRepository internal constructor(private val baseDir: File) {
         } catch (_: Throwable) {}
     }
 
-    private fun loadFromDisk() {
-        scope.launch {
+    private fun loadFromDisk(): Job {
+        return scope.launch {
             try {
                 if (!storageFile.exists()) return@launch
                 val content = storageFile.readText()
