@@ -208,6 +208,7 @@ class KiebordPreferencesRepository private constructor(
         val SUGGESTIONS_ENABLED = booleanPreferencesKey("pref_suggestions_enabled")
         val NEXT_WORD_PREDICTION = booleanPreferencesKey("pref_next_word_prediction")
         val PHONETIC_AUTO_CORRECT = booleanPreferencesKey("pref_phonetic_auto_correct")
+        val MULTILINGUAL_TYPING = booleanPreferencesKey("pref_multilingual_typing")
         val BENGALI_SMART_PHONETIC = booleanPreferencesKey("pref_bengali_smart_phonetic")
         val BENGALI_SHOW_RAW_INPUT_CANDIDATE = booleanPreferencesKey("pref_bengali_show_raw_input_candidate")
         val BORNO_REMEMBER_SUGGESTION_CHOICE = booleanPreferencesKey("pref_borno_remember_suggestion_choice")
@@ -326,6 +327,7 @@ class KiebordPreferencesRepository private constructor(
                 suggestionsEnabled = prefs[PreferencesKeys.SUGGESTIONS_ENABLED] ?: true,
                 nextWordPrediction = prefs[PreferencesKeys.NEXT_WORD_PREDICTION] ?: false,
                 phoneticAutoCorrect = prefs[PreferencesKeys.PHONETIC_AUTO_CORRECT] ?: true,
+                multilingualTyping = prefs[PreferencesKeys.MULTILINGUAL_TYPING] ?: false,
                 bengaliSmartPhonetic = prefs[PreferencesKeys.BENGALI_SMART_PHONETIC] ?: true,
                 bengaliShowRawInputCandidate = prefs[PreferencesKeys.BENGALI_SHOW_RAW_INPUT_CANDIDATE] ?: true,
                 bornoRememberSuggestionChoice = prefs[PreferencesKeys.BORNO_REMEMBER_SUGGESTION_CHOICE] ?: true,
@@ -681,6 +683,10 @@ class KiebordPreferencesRepository private constructor(
 
     suspend fun updateNextWordPrediction(enabled: Boolean) {
         context.kiebordDataStore.edit { it[PreferencesKeys.NEXT_WORD_PREDICTION] = enabled }
+    }
+
+    suspend fun updateMultilingualTyping(enabled: Boolean) {
+        context.kiebordDataStore.edit { it[PreferencesKeys.MULTILINGUAL_TYPING] = enabled }
     }
 
     suspend fun updatePhoneticAutoCorrect(enabled: Boolean) {
