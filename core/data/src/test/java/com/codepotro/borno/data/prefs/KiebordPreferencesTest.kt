@@ -35,6 +35,15 @@ class KiebordPreferencesTest {
     }
 
     @Test
+    fun testMultilingualTypingDefaultIsOff() {
+        val prefs = KiebordPreferences()
+        assertEquals(false, prefs.multilingualTyping)
+
+        val enabledPrefs = prefs.copy(multilingualTyping = true)
+        assertEquals(true, enabledPrefs.multilingualTyping)
+    }
+
+    @Test
     fun testBornoRememberSuggestionChoiceDefaultAndMutation() {
         val prefs = KiebordPreferences()
         assertEquals(true, prefs.bornoRememberSuggestionChoice)

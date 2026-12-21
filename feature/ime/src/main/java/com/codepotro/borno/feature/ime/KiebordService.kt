@@ -67,6 +67,7 @@ import com.codepotro.borno.feature.ime.lifecycle.KeyboardViewLifecycleOwner
 import com.codepotro.borno.feature.ime.translit.BengaliBstiEngine
 import com.codepotro.borno.feature.ime.translit.BornoTransliterationManager
 import com.codepotro.borno.feature.ime.translit.GenericTransliterationManager
+import com.codepotro.borno.feature.ime.translit.MultilingualState
 import com.codepotro.borno.feature.ime.translit.TransliterationManager
 import com.codepotro.borno.feature.ime.ui.emoji.EmojiFontManager
 import com.codepotro.borno.feature.ime.ui.emoji.EmojiSearchCatalog
@@ -264,6 +265,14 @@ class KiebordService : InputMethodService() {
         }
     }
 
+    private val multilingualState = MultilingualState()
+
+    private fun isMultilingualActive(): Boolean =
+        preferencesState.multilingualTyping && activeLayout.id == KiebordPreferences.LAYOUT_BN_BORNO
+
+    private fun isTypingEnglishInBorno(): Boolean =
+        isMultilingualActive() && multilingualState.isEnglish
+
     private fun getTransliterationManager(): TransliterationManager {
         if (isM17nLayout() && !NativeEngine.isM17nLayoutReady(activeLayout.id)) {
             ensureLayoutProcessorInitialized(activeLayout)
@@ -277,6 +286,7 @@ class KiebordService : InputMethodService() {
             (transliterationManager as? GenericTransliterationManager)?.isAutoCorrectEnabled = preferencesState.phoneticAutoCorrect
         }
         (transliterationManager as? GenericTransliterationManager)?.let { mgr ->
+            mgr.keepRawProvider = { isTypingEnglishInBorno() }
             mgr.suggestionChoiceProvider = { raw ->
                 if (::bornoSuggestionChoiceRepo.isInitialized &&
                     preferencesState.bornoRememberSuggestionChoice &&
@@ -2528,7 +2538,7 @@ class KiebordService : InputMethodService() {
                             !isPunctuationChar(textBefore[textBefore.length - 2])
                         ) {
                             ic.deleteSurroundingText(1, 0)
-                            val puncToInsert = if (isBanglaLayout(activeLayout)) "। " else ". "
+                            val puncToInsert = if (isBanglaLayout(activeLayout) && !isTypingEnglishInBorno()) "। " else ". "
                             ic.commitText(puncToInsert, 1)
                             if (shouldAutoCapitalize() && shiftState == ShiftState.UNSHIFTED) {
                                 shiftState = ShiftState.ONE_SHOT
@@ -3012,7 +3022,9 @@ class KiebordService : InputMethodService() {
         return true
     }
 
-    private fun commitCharacterWithPunctuationHandling(ic: InputConnection, text: String) {
+    private fun commitCharacterWithPunctuationHandling(ic: InputConnection, typed: String) {
+        // While typing English in Borno Phonetic, the Bangla full stop becomes "."
+        val text = if (typed == "।" && isTypingEnglishInBorno()) "." else typed
         val inUrlOrCode = isUrlOrCodeField()
         val isAutoPunc = isAutoSpacePunctuation(text)
 
@@ -3891,12 +3903,18 @@ class KiebordService : InputMethodService() {
             return
         }
 
-        if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && candidateText.length >= UserDictionaryRepository.MIN_LEARN_LENGTH) {
+        if (canLearnFromCurrentEditor() && preferencesState.learnedWordsEnabled && candidateText.length >= UserDictionaryRepository.MIN_LEARN_LENGTH &&
+            !candidate.isEnglishCandidate
+        ) {
             val prevWord = getPrecedingWord(excludeComposing = true)
             userDictionaryRepo.recordWord(candidateText, prevWord)
         }
         val translitMgr = getTransliterationManager()
+        if (isMultilingualActive() && translitMgr.isComposing) {
+            multilingualState.onSuggestionPicked(candidateText, candidate.isEnglishCandidate)
+        }
         if (canLearnFromCurrentEditor() &&
+            !candidate.isEnglishCandidate &&
             preferencesState.bornoRememberSuggestionChoice &&
             activeLayout.id == KiebordPreferences.LAYOUT_BN_BORNO &&
             translitMgr.isComposing
@@ -4025,7 +4043,7 @@ class KiebordService : InputMethodService() {
         val isEnglish = isEnglishLayout()
         return candidates.filter { cand ->
             val text = cand.text
-            if (cand.isLearned) {
+            if (cand.isLearned || cand.isEnglishCandidate) {
                 true
             } else if (cand.rawInput != null && cand.text == cand.rawInput) {
                 true
@@ -4193,7 +4211,14 @@ class KiebordService : InputMethodService() {
             val translitMgr = getTransliterationManager()
             if (translitMgr.isComposing) {
                 val raw = translitMgr.currentRawInput
-                val translit = translitMgr.currentTransliteration
+                // Multilingual typing: while English is being typed the composing text is the raw
+                // spelling, so the Bangla suggestion is computed from the raw input separately.
+                val typingEnglish = isTypingEnglishInBorno()
+                val translit = if (typingEnglish) {
+                    (translitMgr as? GenericTransliterationManager)?.transliterationFor(raw) ?: ""
+                } else {
+                    translitMgr.currentTransliteration
+                }
                 val primaryWord = if (translit.isNotEmpty() && !containsLatinText(translit)) {
                     translit
                 } else ""
@@ -4211,11 +4236,20 @@ class KiebordService : InputMethodService() {
                         }
                     }
                     if (list.none { it.text == raw }) {
-                        list.add(SuggestionCandidate(text = raw, isPrimary = false, rawInput = raw))
+                        list.add(SuggestionCandidate(text = raw, isPrimary = false, rawInput = raw, isEnglishCandidate = isMultilingualActive()))
                     }
                 } else {
-                    if (preferencesState.bengaliShowRawInputCandidate && raw.isNotBlank()) {
-                        list.add(SuggestionCandidate(text = raw, isPrimary = false, rawInput = raw))
+                    // With multilingual typing the raw English spelling is always offered, pinned at the left;
+                    // picking it keeps the following words in English.
+                    if ((preferencesState.bengaliShowRawInputCandidate || isMultilingualActive()) && raw.isNotBlank()) {
+                        list.add(
+                            SuggestionCandidate(
+                                text = raw,
+                                isPrimary = typingEnglish,
+                                rawInput = raw,
+                                isEnglishCandidate = isMultilingualActive()
+                            )
+                        )
                     }
                 }
 
